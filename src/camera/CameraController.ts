@@ -1,0 +1,174 @@
+﻿import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { CAMERA_PRESETS, DEFAULT_CAMERA_MODE, ORBIT_SETTINGS } from './cameraPresets';
+import type { CameraMode, CameraPreset } from './cameraPresets';
+
+const TRANSITION_DURATION = 0.9;
+/** Aspect ratio the preset field-of-view values were authored against. */
+const FRAMING_ASPECT = 16 / 9;
+const MAX_ADAPTIVE_FOV = 74;
+
+/**
+ * Widens the vertical field of view on narrow viewports so a fixed composition
+ * keeps the same horizontal coverage it has at 16:9.
+ */
+function framingFov(preset: CameraPreset, aspect: number): number {
+  if (!preset.adaptive || aspect >= FRAMING_ASPECT) {
+    return preset.fov;
+  }
+
+  const halfFov = THREE.MathUtils.degToRad(preset.fov) / 2;
+  const widened = Math.atan(Math.tan(halfFov) * (FRAMING_ASPECT / aspect));
+  return Math.min(THREE.MathUtils.radToDeg(widened * 2), MAX_ADAPTIVE_FOV);
+}
+
+interface CameraTransition {
+  fromPosition: THREE.Vector3;
+  toPosition: THREE.Vector3;
+  fromTarget: THREE.Vector3;
+  toTarget: THREE.Vector3;
+  fromFov: number;
+  toFov: number;
+  elapsed: number;
+}
+
+function easeInOutCubic(t: number): number {
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+}
+
+/**
+ * Owns the perspective camera, preset transitions, and OrbitControls.
+ * Changing views only moves the camera; it never touches world state.
+ */
+export class CameraController {
+  private readonly camera: THREE.PerspectiveCamera;
+  private readonly controls: OrbitControls;
+  private readonly target = new THREE.Vector3();
+
+  private mode: CameraMode = DEFAULT_CAMERA_MODE;
+  private transition: CameraTransition | null = null;
+  private aspect: number;
+
+  constructor(
+    camera: THREE.PerspectiveCamera,
+    domElement: HTMLElement,
+    initialMode: CameraMode = DEFAULT_CAMERA_MODE,
+    initialAspect = FRAMING_ASPECT,
+  ) {
+    this.camera = camera;
+    this.aspect = initialAspect > 0 ? initialAspect : FRAMING_ASPECT;
+
+    this.controls = new OrbitControls(camera, domElement);
+    this.controls.enableDamping = true;
+    this.controls.dampingFactor = ORBIT_SETTINGS.dampingFactor;
+    this.controls.enablePan = false;
+    this.controls.minDistance = ORBIT_SETTINGS.minDistance;
+    this.controls.maxDistance = ORBIT_SETTINGS.maxDistance;
+    this.controls.minPolarAngle = ORBIT_SETTINGS.minPolarAngle;
+    this.controls.maxPolarAngle = ORBIT_SETTINGS.maxPolarAngle;
+    this.controls.rotateSpeed = ORBIT_SETTINGS.rotateSpeed;
+    this.controls.zoomSpeed = ORBIT_SETTINGS.zoomSpeed;
+    this.controls.enabled = false;
+
+    this.applyPreset(initialMode);
+  }
+
+  getMode(): CameraMode {
+    return this.mode;
+  }
+
+  /** Re-frames fixed compositions when the viewport aspect ratio changes. */
+  setAspect(aspect: number): void {
+    if (!(aspect > 0) || aspect === this.aspect) {
+      return;
+    }
+    this.aspect = aspect;
+
+    const preset = CAMERA_PRESETS[this.mode];
+    if (!preset.adaptive) {
+      return;
+    }
+
+    const fov = framingFov(preset, this.aspect);
+    if (this.transition) {
+      this.transition.toFov = fov;
+      return;
+    }
+
+    this.camera.fov = fov;
+    this.camera.updateProjectionMatrix();
+  }
+
+  setMode(mode: CameraMode): void {
+    if (mode === this.mode) {
+      return;
+    }
+
+    const preset = CAMERA_PRESETS[mode];
+    this.mode = mode;
+    this.controls.enabled = false;
+
+    this.transition = {
+      fromPosition: this.camera.position.clone(),
+      toPosition: new THREE.Vector3(...preset.position),
+      fromTarget: this.target.clone(),
+      toTarget: new THREE.Vector3(...preset.target),
+      fromFov: this.camera.fov,
+      toFov: framingFov(preset, this.aspect),
+      elapsed: 0,
+    };
+  }
+
+  update(delta: number): void {
+    const transition = this.transition;
+
+    if (transition) {
+      transition.elapsed += delta;
+      const progress = Math.min(transition.elapsed / TRANSITION_DURATION, 1);
+      const eased = easeInOutCubic(progress);
+
+      this.camera.position.lerpVectors(transition.fromPosition, transition.toPosition, eased);
+      this.target.lerpVectors(transition.fromTarget, transition.toTarget, eased);
+      this.camera.fov = THREE.MathUtils.lerp(transition.fromFov, transition.toFov, eased);
+      this.camera.updateProjectionMatrix();
+      this.camera.lookAt(this.target);
+
+      if (progress >= 1) {
+        this.transition = null;
+        if (this.mode === 'orbit') {
+          this.controls.target.copy(this.target);
+          this.controls.enabled = true;
+          this.controls.update();
+        }
+      }
+      return;
+    }
+
+    if (this.mode === 'orbit') {
+      this.controls.update();
+    }
+  }
+
+  dispose(): void {
+    this.transition = null;
+    this.controls.dispose();
+  }
+
+  private applyPreset(mode: CameraMode): void {
+    const preset = CAMERA_PRESETS[mode];
+
+    this.mode = mode;
+    this.camera.position.set(...preset.position);
+    this.target.set(...preset.target);
+    this.camera.fov = framingFov(preset, this.aspect);
+    this.camera.updateProjectionMatrix();
+    this.camera.lookAt(this.target);
+
+    this.controls.target.copy(this.target);
+    this.controls.enabled = mode === 'orbit';
+
+    if (mode === 'orbit') {
+      this.controls.update();
+    }
+  }
+}
