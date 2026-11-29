@@ -17,13 +17,27 @@
 - Static shadows are rendered once and reused; M2 should refresh them when dynamic bodies move.
 
 **POV notes**
-- The POV eye sits behind and slightly to the right of the slingshot, so the fork, stretched band, and loaded coconut hold the left foreground while the fort stays centred and unobstructed. Orbit is never enabled in POV, so the framing is stable.
+- The POV eye sits 5.6 units behind and slightly to the right of the slingshot
+  (`-18.6, 5, 2` looking at `11, 3.9, 0`), so the fork, stretched band, and loaded
+  coconut hold the left foreground while the fort stays centred. A raycast sweep over
+  the fort's camera-facing face found no slingshot occlusion. Orbit is never enabled in
+  POV, so the framing is stable.
 - Procedural forearms and hands were prototyped and removed: at the depth needed to keep the fort visible the grips sit behind the coconut or the fork base, and in the air they read as floating props. The milestone only asked for them where practical.
 
 **Verification**
-- `npm run build` passes.
-- Headless Chrome (CDP) run at 1422x764 and 820x1000: the WebGL2 canvas fills the viewport, resizing follows, all four camera modes activate with exactly one active button each, the camera settles on each preset position and FOV, the canvas instance and level contents are unchanged across switches, and there are no page exceptions or console errors.
-- Headless `requestAnimationFrame` timestamps are throttled, so settled transition frames were verified by driving `CameraController.update()` directly and by capturing the rendered result of each preset.
+- `npm run build` passes (TypeScript + Vite; one chunk-size advisory for the Three.js/Rapier bundle).
+- Headless Chrome (CDP) run at 1920x1080, 1600x900, 1366x768, 1280x720, and 820x1000:
+  every mode activates exactly one button and settles on its preset, the slingshot and
+  fort stay inside the frame at desktop sizes, and there are no page exceptions or
+  console errors.
+- All 12 camera transitions settle exactly on the target preset without changing the
+  canvas, scene graph, or level entities; OrbitControls is enabled only in orbit mode.
+- Orbit drag and wheel zoom were exercised with real input events; resize while POV is
+  active re-applies adaptive framing.
+- `game.stop()` removes all canvas/UI nodes and stops the loop; reload starts cleanly.
+- Isometric elevation is 32.9 degrees; side, isometric, and orbit are perspective
+  cameras (orthographic side view was preferred but not required for M1).
+- Reference screenshots: `docs/screenshots/m1/`.
 - M1 uses procedural primitives only. No physics is simulated yet.
 
 ## M2 - Physics foundation

@@ -24,3 +24,26 @@
 - Camera controls are presentation-only and must not change the simulation.
 - Level content should be data-driven.
 - Use a fixed physics timestep and clean up all allocated resources.
+
+## World coordinates
+
+- X is the horizontal gameplay direction; the projectile travels toward positive X.
+- Y is up. The grassy island plateau is `GROUND_Y = 1.4`; level pieces store their Y
+  relative to that plane. The sea surface is below 0.
+- Z is depth; the play lane is `z = 0`.
+- Slingshot at `x = -13`, target fort centred on `x = 11`, level XZ origin roughly `(0, 0)`.
+
+## Camera presentation
+
+One `PerspectiveCamera` serves all four modes. `CameraController` interpolates position,
+look-at target, and FOV over 0.9 s with cubic easing, and only enables `OrbitControls`
+while orbit is active. Fixed compositions use `adaptive` FOV: below 16:9 the vertical
+FOV widens (capped at 74 degrees) so the slingshot and fort keep their horizontal framing
+in narrow windows.
+
+| Mode | Composition |
+|---|---|
+| Side | Perpendicular to the lane, both gameplay objects fully framed |
+| Isometric | ~48 degrees azimuth, ~33 degrees elevation, whole level visible |
+| Orbit | User-controlled rotation and zoom with clamped distance and polar angle, no pan |
+| POV | Eye 5.6 units behind the slingshot looking down the lane at the fort; fork in the foreground, target unobstructed |

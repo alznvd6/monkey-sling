@@ -109,10 +109,14 @@ export class GameApp {
 
     (window as unknown as Record<string, unknown>).__debug = {
       THREE,
+      game: this,
       cameraController,
+      cameraSelector,
       camera,
       scene,
       level,
+      hud,
+      loop,
       renderer: renderer.renderer,
       presets: CAMERA_PRESETS,
     };

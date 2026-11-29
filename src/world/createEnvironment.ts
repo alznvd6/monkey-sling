@@ -430,12 +430,12 @@ function addBushes(
   const clusters = [
     [-21, 8],
     [-19, -5],
-    [19, -6],
+    [21, -9],
     [23, 9],
     [-4, 20],
     [12, 19],
     [-12, 17],
-    [17, 7],
+    [18, 9],
     [-16, 9],
     [3, -18],
   ] as const;
@@ -505,15 +505,22 @@ function addRocks(
   let index = 0;
 
   for (let i = 0; i < inlandCount; i += 1) {
-    const angle = random() * Math.PI * 2;
-    const radius = Math.sqrt(random()) * 24;
+    // Keep inland rocks out of the play lane so they never obstruct the
+    // slingshot-to-fort corridor.
+    let x = 0;
+    let z = 0;
+    let attempts = 0;
+    do {
+      const angle = random() * Math.PI * 2;
+      const radius = Math.sqrt(random()) * 24;
+      x = Math.cos(angle) * radius;
+      z = Math.sin(angle) * radius;
+      attempts += 1;
+    } while (attempts < 10 && isInPlayLane(x, z));
+
     const scale = randomRange(random, 0.35, 1.05);
 
-    dummy.position.set(
-      Math.cos(angle) * radius,
-      GROUND_Y + scale * 0.28,
-      Math.sin(angle) * radius,
-    );
+    dummy.position.set(x, GROUND_Y + scale * 0.28, z);
     dummy.scale.set(
       scale * randomRange(random, 0.8, 1.3),
       scale * randomRange(random, 0.55, 0.9),
