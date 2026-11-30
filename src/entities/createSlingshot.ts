@@ -22,12 +22,29 @@ export function createSlingshot(): SlingshotModel {
     flatShading: true,
   });
 
-  const add = (mesh: THREE.Mesh): THREE.Mesh => {
+  const add = (mesh: THREE.Mesh, parent: THREE.Object3D = group): THREE.Mesh => {
     mesh.castShadow = true;
     mesh.receiveShadow = true;
-    group.add(mesh);
+    parent.add(mesh);
     return mesh;
   };
+
+  // The upper fork is a rigid assembly that pivots at the lashing. Rotating it
+  // about this point swings the arms from the XY plane into the YZ plane, so
+  // the tips straddle the +X firing axis instead of sitting in its plane.
+  const FORK_PIVOT_Y = 1.55;
+  const FORK_YAW = -Math.PI / 2;
+  const forkPivot = new THREE.Vector3(0, FORK_PIVOT_Y, 0);
+  const yAxis = new THREE.Vector3(0, 1, 0);
+  const fork = new THREE.Group();
+  fork.name = 'slingshot-fork';
+  fork.position.copy(forkPivot);
+  fork.rotation.y = FORK_YAW;
+  group.add(fork);
+
+  /** Maps a fork-local point to slingshot-local space after the pivot yaw. */
+  const forkToSlingshot = (p: THREE.Vector3): THREE.Vector3 =>
+    p.clone().applyAxisAngle(yAxis, FORK_YAW).add(forkPivot);
 
   const base = add(new THREE.Mesh(new THREE.CylinderGeometry(1.45, 1.7, 0.32, 14), woodDark));
   base.position.y = 0.16;
@@ -44,44 +61,77 @@ export function createSlingshot(): SlingshotModel {
     grip.position.y = y;
   }
 
-  const leftArm = add(new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 2.05, 8), woodLight));
-  leftArm.position.set(-0.48, 2.35, 0);
-  leftArm.rotation.z = 0.32;
+  // Fork arms are swung an extra 10 degrees outward about the lashing pivot so
+  // the included opening reaches ~56.7 degrees and the loaded projectile clears
+  // both arms with a real margin (the original 36.7-degree V left ~0.03 units).
+  const ARM_TILT = 0.32;
+  const ARM_SPREAD = THREE.MathUtils.degToRad(10);
 
-  const rightArm = add(new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 2.05, 8), woodLight));
-  rightArm.position.set(0.48, 2.35, 0);
-  rightArm.rotation.z = -0.32;
+  /** Rotates a pivot-space point in the arm plane (YZ after the group yaw). */
+  const swing = (p: THREE.Vector3, angle: number): THREE.Vector3 =>
+    new THREE.Vector3(
+      p.x * Math.cos(angle) - p.y * Math.sin(angle),
+      p.x * Math.sin(angle) + p.y * Math.cos(angle),
+      0,
+    );
 
-  const leftTip = new THREE.Vector3(-0.8, 3.32, 0);
-  const rightTip = new THREE.Vector3(0.8, 3.32, 0);
+  const leftArm = add(
+    new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 2.05, 8), woodLight),
+    fork,
+  );
+  leftArm.position.copy(swing(new THREE.Vector3(-0.48, 2.35 - FORK_PIVOT_Y, 0), ARM_SPREAD));
+  leftArm.rotation.z = ARM_TILT + ARM_SPREAD;
 
-  const leftCap = add(new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), wood));
+  const rightArm = add(
+    new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 2.05, 8), woodLight),
+    fork,
+  );
+  rightArm.position.copy(swing(new THREE.Vector3(0.48, 2.35 - FORK_PIVOT_Y, 0), -ARM_SPREAD));
+  rightArm.rotation.z = -(ARM_TILT + ARM_SPREAD);
+
+  const leftTip = swing(new THREE.Vector3(-0.8, 3.32 - FORK_PIVOT_Y, 0), ARM_SPREAD);
+  const rightTip = swing(new THREE.Vector3(0.8, 3.32 - FORK_PIVOT_Y, 0), -ARM_SPREAD);
+
+  const leftCap = add(new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), wood), fork);
   leftCap.position.copy(leftTip);
 
-  const rightCap = add(new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), wood));
+  const rightCap = add(new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), wood), fork);
   rightCap.position.copy(rightTip);
 
   const lashing = add(new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.07, 6, 14), leather));
   lashing.rotation.x = Math.PI / 2;
-  lashing.position.y = 1.55;
+  lashing.position.y = FORK_PIVOT_Y;
 
   const pouchPoint = new THREE.Vector3(-1.18, 2.62, 0);
 
-  const leftBand = new THREE.CatmullRomCurve3([
-    leftTip.clone(),
-    new THREE.Vector3(-0.98, 3.02, 0),
-    new THREE.Vector3(-1.12, 2.8, 0),
-    pouchPoint.clone(),
-  ]);
-  add(new THREE.Mesh(new THREE.TubeGeometry(leftBand, 16, 0.055, 5, false), band));
+  // Band endpoints follow the yawed tips; the pouch stays on the launch axis.
+  // The curves are built in slingshot space (behind the fork plane) so they
+  // meet the new tips and converge symmetrically on the pouch.
+  const leftTipInSlingshot = forkToSlingshot(leftTip);
+  const rightTipInSlingshot = forkToSlingshot(rightTip);
 
-  const rightBand = new THREE.CatmullRomCurve3([
-    rightTip.clone(),
-    new THREE.Vector3(0.24, 3.04, 0),
-    new THREE.Vector3(-0.62, 2.76, 0),
-    pouchPoint.clone(),
-  ]);
-  add(new THREE.Mesh(new THREE.TubeGeometry(rightBand, 16, 0.055, 5, false), band));
+  const bandCurve = (tip: THREE.Vector3): THREE.CatmullRomCurve3 => {
+    const side = Math.sign(tip.z) || 1;
+    return new THREE.CatmullRomCurve3([
+      tip,
+      new THREE.Vector3(-0.1, 3.0, side * 0.86),
+      new THREE.Vector3(-0.62, 2.78, side * 0.48),
+      pouchPoint.clone(),
+    ]);
+  };
+
+  add(
+    new THREE.Mesh(
+      new THREE.TubeGeometry(bandCurve(leftTipInSlingshot), 16, 0.055, 5, false),
+      band,
+    ),
+  );
+  add(
+    new THREE.Mesh(
+      new THREE.TubeGeometry(bandCurve(rightTipInSlingshot), 16, 0.055, 5, false),
+      band,
+    ),
+  );
 
   const pouch = add(new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), leather));
   pouch.position.copy(pouchPoint);
