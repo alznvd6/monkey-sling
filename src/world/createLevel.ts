@@ -21,6 +21,11 @@ export interface LevelConfig {
     position: readonly [number, number, number];
     rotationY?: number;
   };
+  target: {
+    /** Structure centre in level space XZ; pieces are laid out around it. */
+    pivot: readonly [number, number];
+    rotationY?: number;
+  };
   projectileRadius: number;
   pieces: readonly LevelPiece[];
 }
@@ -28,6 +33,7 @@ export interface LevelConfig {
 export interface Level {
   group: THREE.Group;
   slingshot: THREE.Group;
+  target: THREE.Group;
   projectile: THREE.Object3D;
   dispose(): void;
 }
@@ -52,7 +58,15 @@ export const LEVEL_1_1: LevelConfig = {
   maxShots: 5,
   slingshot: {
     position: [-13, 0, 0],
-    rotationY: -0.08,
+    // Aim exactly down +X at the target pivot; the fork's firing axis is +X.
+    rotationY: 0,
+  },
+  target: {
+    // The fort is designed around x = 11 on the z = 0 lane. Its front step and
+    // gate face local +Z, so a -90 degree yaw turns that front toward the
+    // slingshot (-X) while the pivot itself stays put.
+    pivot: [11, 0],
+    rotationY: -Math.PI / 2,
   },
   projectileRadius: 0.42,
   pieces: [
@@ -197,11 +211,13 @@ function addPiece(
   piece: LevelPiece,
   materials: LevelMaterials,
   index: number,
+  pivotX: number,
+  pivotZ: number,
 ): void {
   const position = new THREE.Vector3(
-    piece.position[0],
-    GROUND_Y + piece.position[1],
-    piece.position[2],
+    piece.position[0] - pivotX,
+    piece.position[1],
+    piece.position[2] - pivotZ,
   );
 
   if (piece.kind === 'crate') {
@@ -230,12 +246,16 @@ function addPiece(
   group.add(mesh);
 }
 
-function addBanner(group: THREE.Group, materials: LevelMaterials): void {
+function addBanner(
+  group: THREE.Group,
+  materials: LevelMaterials,
+  structureYaw: number,
+): void {
   const pole = new THREE.Mesh(
     new THREE.CylinderGeometry(0.055, 0.075, 2.2, 6),
     materials.pole,
   );
-  pole.position.set(11, GROUND_Y + 6.1, -1.3);
+  pole.position.set(0, 6.1, -1.3);
   pole.castShadow = true;
   group.add(pole);
 
@@ -246,13 +266,14 @@ function addBanner(group: THREE.Group, materials: LevelMaterials): void {
   flagShape.closePath();
 
   const flag = new THREE.Mesh(new THREE.ShapeGeometry(flagShape), materials.flag);
-  flag.position.set(11.06, GROUND_Y + 6.2, -1.3);
-  flag.rotation.y = -0.12;
+  flag.position.set(0.06, 6.2, -1.3);
+  // Counter the structure yaw so the flat flag still reads from the side camera.
+  flag.rotation.y = -0.12 - structureYaw;
   flag.castShadow = true;
   group.add(flag);
 
   const finial = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6), materials.gold);
-  finial.position.set(11, GROUND_Y + 7.2, -1.3);
+  finial.position.set(0, 7.2, -1.3);
   finial.castShadow = true;
   group.add(finial);
 }
@@ -262,9 +283,20 @@ export function createLevel(config: LevelConfig = LEVEL_1_1): Level {
   group.name = `level-${config.id}`;
 
   const materials = createMaterials();
-  config.pieces.forEach((piece, index) => addPiece(group, piece, materials, index));
 
-  addBanner(group, materials);
+  const [targetX, targetZ] = config.target.pivot;
+  const targetYaw = config.target.rotationY ?? 0;
+  const target = new THREE.Group();
+  target.name = `target-${config.id}`;
+  target.position.set(targetX, GROUND_Y, targetZ);
+  target.rotation.y = targetYaw;
+  group.add(target);
+
+  config.pieces.forEach((piece, index) =>
+    addPiece(target, piece, materials, index, targetX, targetZ),
+  );
+
+  addBanner(target, materials, targetYaw);
 
   const slingshot = createSlingshot();
   slingshot.group.position.set(
@@ -285,6 +317,7 @@ export function createLevel(config: LevelConfig = LEVEL_1_1): Level {
   return {
     group,
     slingshot: slingshot.group,
+    target,
     projectile,
     dispose(): void {
       disposeObject3D(group);
