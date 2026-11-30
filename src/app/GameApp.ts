@@ -3,12 +3,30 @@ import { Renderer } from '../core/Renderer';
 import { GameLoop } from '../core/GameLoop';
 import { CameraController } from '../camera/CameraController';
 import { CAMERA_PRESETS, DEFAULT_CAMERA_MODE } from '../camera/cameraPresets';
-import { createEnvironment } from '../world/createEnvironment';
+import { createEnvironment, GROUND_Y } from '../world/createEnvironment';
 import type { Environment } from '../world/createEnvironment';
 import { createLevel, LEVEL_1_1 } from '../world/createLevel';
 import type { Level } from '../world/createLevel';
 import { HUD } from '../ui/HUD';
 import { CameraSelector } from '../ui/CameraSelector';
+import { PhysicsWorld } from '../physics/PhysicsWorld';
+import { PhysicsSync } from '../physics/PhysicsSync';
+import type { PhysicsEntity } from '../physics/PhysicsSync';
+import { PhysicsTestLauncher } from '../physics/PhysicsDebug';
+import { PHYSICS_CONFIG } from '../physics/PhysicsConfig';
+import { DynamicProjectile } from '../entities/Projectile';
+import { createBlockBody } from '../entities/DestructibleBlock';
+
+interface TestShot {
+  projectile: DynamicProjectile;
+  entity: PhysicsEntity;
+}
+
+interface CollisionRecord {
+  a: string;
+  b: string;
+  started: boolean;
+}
 
 /** Owns the application lifecycle and coordinates the game systems. */
 export class GameApp {
@@ -22,6 +40,13 @@ export class GameApp {
   private level: Level | null = null;
   private hud: HUD | null = null;
   private cameraSelector: CameraSelector | null = null;
+  private physics: PhysicsWorld | null = null;
+  private sync: PhysicsSync | null = null;
+  private launcher: PhysicsTestLauncher | null = null;
+  private unsubscribeCollisions: (() => void) | null = null;
+  private readonly testShots: TestShot[] = [];
+  private readonly collisionLog: CollisionRecord[] = [];
+  private launchPoint: THREE.Vector3 | null = null;
   private started = false;
 
   constructor() {
@@ -32,7 +57,7 @@ export class GameApp {
     this.root = root;
   }
 
-  start(): void {
+  async start(): Promise<void> {
     if (this.started) {
       return;
     }
@@ -63,6 +88,7 @@ export class GameApp {
 
     const level = createLevel(LEVEL_1_1);
     scene.add(level.group);
+    level.group.updateMatrixWorld(true);
 
     const cameraController = new CameraController(
       camera,
@@ -92,6 +118,10 @@ export class GameApp {
 
     const loop = new GameLoop(
       (delta, elapsed) => {
+        // Fixed step: physics first, then mirror its transforms, then animate
+        // presentation-only systems. Rendering happens at variable rate.
+        this.physics?.step();
+        this.sync?.sync();
         environment.update(delta, elapsed);
         cameraController.update(delta);
       },
@@ -107,19 +137,84 @@ export class GameApp {
     this.cameraSelector = cameraSelector;
     this.loop = loop;
 
-    (window as unknown as Record<string, unknown>).__debug = {
-      THREE,
-      game: this,
-      cameraController,
-      cameraSelector,
-      camera,
-      scene,
-      level,
-      hud,
-      loop,
-      renderer: renderer.renderer,
-      presets: CAMERA_PRESETS,
-    };
+    let physics: PhysicsWorld;
+    try {
+      // The world must exist before any physics-dependent entity is created.
+      physics = await PhysicsWorld.create();
+    } catch (error) {
+      this.stop();
+      throw error;
+    }
+
+    const sync = new PhysicsSync();
+    scene.add(sync.root);
+    this.physics = physics;
+    this.sync = sync;
+
+    const ground = physics.createGround(GROUND_Y);
+    sync.register({ label: 'ground', ...ground, dynamic: false });
+
+    for (const piece of level.pieces) {
+      if (piece.physics === 'none') {
+        continue;
+      }
+      const dynamic = piece.physics === 'dynamic';
+      const block = createBlockBody(physics.rapier, physics.world, {
+        object: piece.object,
+        kind: piece.kind,
+        size: piece.size,
+        dynamic,
+      });
+      sync.register({
+        label: piece.kind,
+        ...block,
+        object: piece.object,
+        dynamic,
+        attachObject: dynamic,
+      });
+    }
+    sync.sync();
+
+    this.launchPoint = level.projectile.getWorldPosition(new THREE.Vector3());
+
+    this.unsubscribeCollisions = physics.onCollision((event) => {
+      const a = sync.getByCollider(event.colliderA)?.label ?? 'unknown';
+      const b = sync.getByCollider(event.colliderB)?.label ?? 'unknown';
+      this.collisionLog.push({ a, b, started: event.started });
+      if (this.collisionLog.length > 200) {
+        this.collisionLog.splice(0, this.collisionLog.length - 200);
+      }
+    });
+
+    if (import.meta.env.DEV) {
+      this.launcher = new PhysicsTestLauncher({
+        launch: () => this.spawnTestProjectile(),
+        reset: () => this.resetPhysicsTest(),
+      });
+      this.launcher.attach();
+
+      // Dev-only inspection handle for the test harness; never shipped.
+      (window as unknown as Record<string, unknown>).__debug = {
+        THREE,
+        game: this,
+        cameraController,
+        cameraSelector,
+        camera,
+        scene,
+        level,
+        hud,
+        loop,
+        renderer: renderer.renderer,
+        presets: CAMERA_PRESETS,
+        physics,
+        sync,
+        physicsConfig: PHYSICS_CONFIG,
+        testShots: this.testShots,
+        collisionLog: this.collisionLog,
+        spawnTestProjectile: () => this.spawnTestProjectile(),
+        resetPhysics: () => this.resetPhysicsTest(),
+      };
+    }
 
     loop.start();
   }
@@ -127,6 +222,27 @@ export class GameApp {
   stop(): void {
     this.loop?.stop();
     this.loop = null;
+
+    this.launcher?.dispose();
+    this.launcher = null;
+
+    for (const shot of this.testShots) {
+      this.despawnTestShot(shot);
+    }
+    this.testShots.length = 0;
+
+    this.unsubscribeCollisions?.();
+    this.unsubscribeCollisions = null;
+
+    // Give synced visuals back to the level so its disposal pass frees them.
+    if (this.sync && this.level) {
+      this.sync.collectObjects(this.level.group);
+    }
+    this.sync?.dispose();
+    this.sync = null;
+
+    this.physics?.dispose();
+    this.physics = null;
 
     this.cameraSelector?.dispose();
     this.cameraSelector = null;
@@ -155,5 +271,55 @@ export class GameApp {
 
     this.root.replaceChildren();
     this.started = false;
+  }
+
+  /** Dev-only: fires a physics test shot from the pouch along +X. */
+  spawnTestProjectile(): PhysicsEntity | null {
+    const physics = this.physics;
+    const sync = this.sync;
+    if (!physics || !sync || !this.launchPoint) {
+      return null;
+    }
+
+    const projectile = new DynamicProjectile(physics.rapier, physics.world, {
+      position: { x: this.launchPoint.x, y: this.launchPoint.y, z: this.launchPoint.z },
+      velocity: PHYSICS_CONFIG.testLauncher.velocity,
+    });
+    const entity = sync.register({
+      label: 'projectile',
+      body: projectile.body,
+      collider: projectile.collider,
+      object: projectile.object,
+      dynamic: true,
+      attachObject: true,
+    });
+    sync.sync();
+
+    this.testShots.push({ projectile, entity });
+    while (this.testShots.length > PHYSICS_CONFIG.testLauncher.maxProjectiles) {
+      const oldest = this.testShots.shift();
+      if (oldest) {
+        this.despawnTestShot(oldest);
+      }
+    }
+    return entity;
+  }
+
+  /** Dev-only: restores the fort and removes every test projectile. */
+  resetPhysicsTest(): void {
+    const shots = this.testShots.splice(0, this.testShots.length);
+    for (const shot of shots) {
+      this.despawnTestShot(shot);
+    }
+    this.collisionLog.length = 0;
+    this.sync?.reset();
+  }
+
+  private despawnTestShot(shot: TestShot): void {
+    if (!this.physics || !this.sync) {
+      return;
+    }
+    shot.projectile.dispose(this.physics.world);
+    this.sync.unregister(shot.entity);
   }
 }

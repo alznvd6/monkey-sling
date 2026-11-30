@@ -1,5 +1,7 @@
 ﻿import * as THREE from 'three';
 import { createSlingshot } from '../entities/createSlingshot';
+import { createCoconutModel } from '../entities/Projectile';
+import type { BlockPhysicsRole } from '../entities/DestructibleBlock';
 import { GROUND_Y } from './createEnvironment';
 import { disposeObject3D } from '../core/dispose';
 
@@ -11,6 +13,19 @@ export interface LevelPiece {
   position: readonly [number, number, number];
   size: readonly [number, number, number];
   rotation?: readonly [number, number, number];
+  /** Physics role; defaults to a dynamic body. */
+  physics?: BlockPhysicsRole;
+  /** Stable id so other pieces (or decor) can mount onto this one. */
+  id?: string;
+  /** Id of the piece this visual should be parented to (decorative trim). */
+  mount?: string;
+}
+
+export interface LevelPieceInstance {
+  object: THREE.Object3D;
+  kind: LevelPieceKind;
+  size: readonly [number, number, number];
+  physics: BlockPhysicsRole;
 }
 
 export interface LevelConfig {
@@ -35,6 +50,8 @@ export interface Level {
   slingshot: THREE.Group;
   target: THREE.Group;
   projectile: THREE.Object3D;
+  /** Every structural piece with its authored physics role. */
+  pieces: LevelPieceInstance[];
   dispose(): void;
 }
 
@@ -70,9 +87,9 @@ export const LEVEL_1_1: LevelConfig = {
   },
   projectileRadius: 0.42,
   pieces: [
-    // Stone foundation and front step
-    { kind: 'stone', position: [11, 0.3, 0], size: [8.4, 0.6, 5.6] },
-    { kind: 'stone', position: [11, 0.15, 3.3], size: [6.6, 0.3, 1.2] },
+    // Stone foundation and front step. Both are part of the fixed plinth.
+    { kind: 'stone', position: [11, 0.3, 0], size: [8.4, 0.6, 5.6], physics: 'fixed', id: 'foundation' },
+    { kind: 'stone', position: [11, 0.15, 3.3], size: [6.6, 0.3, 1.2], physics: 'fixed' },
 
     // Left stone pillar
     { kind: 'stone', position: [8.8, 1.2, 0], size: [1.5, 1.2, 1.7], rotation: [0, 0.02, 0] },
@@ -84,28 +101,31 @@ export const LEVEL_1_1: LevelConfig = {
     { kind: 'stone', position: [13.2, 2.4, 0], size: [1.42, 1.2, 1.62], rotation: [0, 0.03, 0] },
     { kind: 'stone', position: [13.2, 3.6, 0], size: [1.36, 1.2, 1.55], rotation: [0, -0.02, 0] },
 
-    // Wooden crossbeam and braces
-    { kind: 'wood', position: [11, 4.45, 0], size: [6.8, 0.5, 1.2] },
-    { kind: 'wood', position: [8.8, 4.15, 0.62], size: [0.22, 1.1, 0.22], rotation: [0, 0, 0.55] },
-    { kind: 'wood', position: [13.2, 4.15, 0.62], size: [0.22, 1.1, 0.22], rotation: [0, 0, -0.55] },
+    // Wooden crossbeam (deepened from 1.2 to 2.4 so the platform planks rest
+    // on a real support instead of a 2.5 cm knife edge) and the decorative
+    // braces that are mounted to it.
+    { kind: 'wood', position: [11, 4.45, 0], size: [6.8, 0.5, 2.4], id: 'crossbeam' },
+    { kind: 'wood', position: [8.8, 4.15, 0.62], size: [0.22, 1.1, 0.22], rotation: [0, 0, 0.55], physics: 'none', mount: 'crossbeam' },
+    { kind: 'wood', position: [13.2, 4.15, 0.62], size: [0.22, 1.1, 0.22], rotation: [0, 0, -0.55], physics: 'none', mount: 'crossbeam' },
 
     // Upper platform planks
-    { kind: 'wood', position: [11, 4.85, -1.1], size: [4.4, 0.3, 1.05] },
+    { kind: 'wood', position: [11, 4.85, -1.1], size: [4.4, 0.3, 1.05], id: 'front-plank' },
     { kind: 'wood', position: [11, 4.85, 0], size: [4.4, 0.3, 1.05] },
     { kind: 'wood', position: [11, 4.85, 1.1], size: [4.4, 0.3, 1.05] },
 
-    // Crates
+    // Crates. The side stacks are nudged ~0.4 outward so their colliders
+    // clear the plinth edge instead of starting interpenetrated.
     { kind: 'crate', position: [11, 5.7, 0], size: [1.4, 1.4, 1.4], rotation: [0, 0.12, 0] },
-    { kind: 'crate', position: [6.5, 0.7, 1.9], size: [1.4, 1.4, 1.4], rotation: [0, 0.18, 0] },
-    { kind: 'crate', position: [6.5, 2.1, 1.9], size: [1.4, 1.4, 1.4], rotation: [0, -0.12, 0] },
-    { kind: 'crate', position: [15.7, 0.7, 1.7], size: [1.4, 1.4, 1.4], rotation: [0, -0.15, 0] },
-    { kind: 'crate', position: [15.7, 0.7, -1.6], size: [1.4, 1.4, 1.4], rotation: [0, 0.22, 0] },
-    { kind: 'crate', position: [15.7, 2.1, 0.05], size: [1.4, 1.4, 1.4], rotation: [0, 0.08, 0] },
+    { kind: 'crate', position: [5.85, 0.7, 1.9], size: [1.4, 1.4, 1.4], rotation: [0, 0.18, 0] },
+    { kind: 'crate', position: [5.85, 2.1, 1.9], size: [1.4, 1.4, 1.4], rotation: [0, -0.12, 0] },
+    { kind: 'crate', position: [16.1, 0.7, 1.7], size: [1.4, 1.4, 1.4], rotation: [0, -0.15, 0] },
+    { kind: 'crate', position: [16.1, 0.7, -1.6], size: [1.4, 1.4, 1.4], rotation: [0, 0.22, 0] },
+    { kind: 'crate', position: [16.1, 2.1, 1.7], size: [1.4, 1.4, 1.4], rotation: [0, 0.08, 0] },
 
-    // Loose stone blocks
-    { kind: 'stone', position: [17.7, 0.55, 2.8], size: [1.9, 1.1, 1.7], rotation: [0, 0.3, 0] },
+    // Loose stone blocks, pushed clear of the plinth corners they overlapped.
+    { kind: 'stone', position: [18.35, 0.55, 2.8], size: [1.9, 1.1, 1.7], rotation: [0, 0.3, 0] },
     { kind: 'stone', position: [18.2, 0.4, -2.5], size: [1.6, 0.8, 1.5], rotation: [0, -0.2, 0] },
-    { kind: 'stone', position: [6.6, 0.45, -3], size: [1.4, 0.9, 1.3], rotation: [0, 0.4, 0] },
+    { kind: 'stone', position: [5.8, 0.45, -3], size: [1.4, 0.9, 1.3], rotation: [0, 0.4, 0] },
   ],
 };
 
@@ -140,8 +160,7 @@ function createMaterials(): LevelMaterials {
 function createCrate(
   size: readonly [number, number, number],
   materials: LevelMaterials,
-): THREE.Group {
-  const [width, height, depth] = size;
+): THREE.Group {  const [width, height, depth] = size;
   const crate = new THREE.Group();
 
   const body = new THREE.Mesh(
@@ -173,39 +192,6 @@ function createCrate(
   return crate;
 }
 
-function createProjectile(radius: number, materials: LevelMaterials): THREE.Group {
-  const projectile = new THREE.Group();
-  projectile.name = 'projectile';
-
-  const shell = new THREE.Mesh(
-    new THREE.SphereGeometry(radius, 24, 18),
-    materials.coconut,
-  );
-  shell.castShadow = true;
-  shell.receiveShadow = true;
-  projectile.add(shell);
-
-  const spotGeometry = new THREE.SphereGeometry(radius * 0.18, 8, 6);
-  const spots = [
-    [0.55, 0.55, 0.62],
-    [-0.62, 0.2, 0.7],
-    [0.1, -0.76, 0.64],
-  ] as const;
-  const outward = new THREE.Vector3();
-  const forward = new THREE.Vector3(0, 0, 1);
-
-  for (const [x, y, z] of spots) {
-    const spot = new THREE.Mesh(spotGeometry, materials.coconutSpot);
-    outward.set(x, y, z).normalize();
-    spot.position.copy(outward).multiplyScalar(radius * 0.93);
-    spot.scale.set(1, 1, 0.5);
-    spot.quaternion.setFromUnitVectors(forward, outward);
-    projectile.add(spot);
-  }
-
-  return projectile;
-}
-
 function addPiece(
   group: THREE.Group,
   piece: LevelPiece,
@@ -213,7 +199,7 @@ function addPiece(
   index: number,
   pivotX: number,
   pivotZ: number,
-): void {
+): THREE.Object3D {
   const position = new THREE.Vector3(
     piece.position[0] - pivotX,
     piece.position[1],
@@ -227,7 +213,7 @@ function addPiece(
       crate.rotation.set(...piece.rotation);
     }
     group.add(crate);
-    return;
+    return crate;
   }
 
   const material =
@@ -244,20 +230,24 @@ function addPiece(
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   group.add(mesh);
+  return mesh;
 }
 
 function addBanner(
   group: THREE.Group,
   materials: LevelMaterials,
   structureYaw: number,
-): void {
+): THREE.Group {
+  const banner = new THREE.Group();
+  banner.name = 'banner';
+
   const pole = new THREE.Mesh(
     new THREE.CylinderGeometry(0.055, 0.075, 2.2, 6),
     materials.pole,
   );
   pole.position.set(0, 6.1, -1.3);
   pole.castShadow = true;
-  group.add(pole);
+  banner.add(pole);
 
   const flagShape = new THREE.Shape();
   flagShape.moveTo(0, 0);
@@ -270,12 +260,15 @@ function addBanner(
   // Counter the structure yaw so the flat flag still reads from the side camera.
   flag.rotation.y = -0.12 - structureYaw;
   flag.castShadow = true;
-  group.add(flag);
+  banner.add(flag);
 
   const finial = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6), materials.gold);
   finial.position.set(0, 7.2, -1.3);
   finial.castShadow = true;
-  group.add(finial);
+  banner.add(finial);
+
+  group.add(banner);
+  return banner;
 }
 
 export function createLevel(config: LevelConfig = LEVEL_1_1): Level {
@@ -292,11 +285,31 @@ export function createLevel(config: LevelConfig = LEVEL_1_1): Level {
   target.rotation.y = targetYaw;
   group.add(target);
 
-  config.pieces.forEach((piece, index) =>
-    addPiece(target, piece, materials, index, targetX, targetZ),
-  );
+  const pieces: LevelPieceInstance[] = config.pieces.map((piece, index) => ({
+    object: addPiece(target, piece, materials, index, targetX, targetZ),
+    kind: piece.kind,
+    size: piece.size,
+    physics: piece.physics ?? 'dynamic',
+  }));
 
-  addBanner(target, materials, targetYaw);
+  // Decorative trim is mounted on the piece it visually leans against so it
+  // follows that piece when physics moves it, without needing a collider.
+  target.updateMatrixWorld(true);
+  for (const [index, piece] of config.pieces.entries()) {
+    if (!piece.mount) {
+      continue;
+    }
+    const mountIndex = config.pieces.findIndex((candidate) => candidate.id === piece.mount);
+    if (mountIndex !== -1) {
+      pieces[mountIndex].object.attach(pieces[index].object);
+    }
+  }
+
+  const banner = addBanner(target, materials, targetYaw);
+  const frontPlank = config.pieces.findIndex((piece) => piece.id === 'front-plank');
+  if (frontPlank !== -1) {
+    pieces[frontPlank].object.attach(banner);
+  }
 
   const slingshot = createSlingshot();
   slingshot.group.position.set(
@@ -307,7 +320,11 @@ export function createLevel(config: LevelConfig = LEVEL_1_1): Level {
   slingshot.group.rotation.y = config.slingshot.rotationY ?? 0;
   group.add(slingshot.group);
 
-  const projectile = createProjectile(config.projectileRadius, materials);
+  const projectile = createCoconutModel(
+    config.projectileRadius,
+    materials.coconut,
+    materials.coconutSpot,
+  );
   projectile.position
     .copy(slingshot.pouchOffset)
     .applyQuaternion(slingshot.group.quaternion)
@@ -319,6 +336,7 @@ export function createLevel(config: LevelConfig = LEVEL_1_1): Level {
     slingshot: slingshot.group,
     target,
     projectile,
+    pieces,
     dispose(): void {
       disposeObject3D(group);
       group.clear();
