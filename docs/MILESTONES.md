@@ -101,10 +101,43 @@
 - `R` resets shots, launched projectiles, and fort; `T` test launcher still works. No console
   errors or exceptions. `npm run build` passes.
 
-## M4 - Gameplay
-- [ ] Destructible wooden and stone blocks
-- [ ] Monkey targets
-- [ ] Shots, scoring, win/loss, and restart flow
+## M4 - Gameplay (complete)
+- [x] Destructible wooden and stone blocks
+- [x] Monkey targets
+- [x] Shots, scoring, win/loss, and restart flow
+
+**Implemented**
+- `entities/Monkey.ts`: data-driven capsule targets on the `MONKEY` collision layer with
+  explicit `ACTIVE/HIT/FALLING/DEFEATED` states. Elimination requires falling `2 m` below
+  spawn or `3.4 m` of horizontal displacement; contact alone only shows a hit reaction.
+  Defeat is reported exactly once and greys the model.
+- `gameplay/TargetManager.ts`: stable target ids, active/defeated counts, at-most-once
+  defeat events; independent of rendering and UI.
+- `gameplay/Scoring.ts`: documented formula
+  `defeated × pointsPerMonkey + unusedShots × unusedShotBonus` (bonus on victory only),
+  once-per-monkey awards, finalise-once bonus, and per-level star thresholds.
+- `gameplay/GameSession.ts` + `LevelState` status: `loading/ready/playing/resolving/
+  victory/defeat`. Aiming is refused when finished; victory and defeat wait for the last
+  projectile and collapsing structure to settle (7 s hard cap).
+- `world/levels.ts` + `createLevel(config)`: three data-driven levels (`1-1`, `1-2`, `1-3`)
+  with 3/4/5 monkeys, 5/5/6 shots, and authored star thresholds.
+- `GameApp`: per-level build/teardown (blocks, monkeys, session, slingshot), camera reset to
+  side, session-best preservation, Next/Retry progression, dev-only debug helpers.
+- `ui/HUD.ts`: level, shots used/max, targets defeated/total, score, power meter.
+- `ui/ResultOverlay.ts` + CSS: single victory/defeat card with stars, score, targets, shots
+  left, Replay, and conditional Next Level; buttons guard against double activation.
+
+**Verification** (`docs/M4_RESUME_REPORT.md`, `docs/screenshots/m4/`)
+- Headless Chrome (CDP), 1280x720: 56 assertions pass, zero console errors.
+- All three levels load with visible monkeys, correct counts, and reset state; a single
+  ground collider and body counts match level contents, with no duplicates after Retry.
+- Real side-view drag shows preview + power, consumes a shot, sets `playing`, and moves the
+  fort. POV vs. side mapping still works; camera switch mid-aim cancels without spending ammo.
+- Scoring: defeat awards once (duplicate drop leaves score unchanged); victory score equals
+  `monkeys × 1000 + unusedShots × 250`; stars match thresholds; defeat has no bonus/stars.
+- Progression: Next advances to 1-2, ammo exhaustion resolves to defeat, Retry reloads the
+  same level, and the final level shows "All Levels Complete" with Play Again only.
+- `npm run build` passes (one chunk-size advisory only).
 
 ## M5 - Polish
 - [ ] Final stylized models and materials

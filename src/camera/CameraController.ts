@@ -134,6 +134,15 @@ export class CameraController {
     };
   }
 
+  /**
+   * Jumps straight to a preset with no transition. Used when a new level loads
+   * so gameplay always begins from the default framing.
+   */
+  resetTo(mode: CameraMode): void {
+    this.transition = null;
+    this.applyPreset(mode);
+  }
+
   update(delta: number): void {
     const transition = this.transition;
 

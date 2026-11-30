@@ -29,6 +29,35 @@ export interface LevelPieceInstance {
   physics: BlockPhysicsRole;
 }
 
+/**
+ * A monkey target placement. Coordinates use the same convention as
+ * `LevelPiece.position`: X/Z are authored (level space) and Y is relative to
+ * the island plateau. The platform's top surface is the point where the
+ * monkey stands; the entity lifts its body onto it.
+ */
+export interface MonkeyPlacement {
+  /** Stable per-level target id; never derived from a visual object name. */
+  id: string;
+  position: readonly [number, number, number];
+  /** Optional yaw in radians (0 faces the side-view camera, +Z). */
+  facing?: number;
+}
+
+export interface LevelStarThresholds {
+  /** Minimum final score for one/two/three stars. */
+  one: number;
+  two: number;
+  three: number;
+}
+
+export interface LevelScoring {
+  /** Points awarded per monkey eliminated (once). */
+  pointsPerMonkey: number;
+  /** Bonus per unused projectile, awarded once on victory. */
+  unusedShotBonus: number;
+  stars: LevelStarThresholds;
+}
+
 export interface LevelConfig {
   id: string;
   name: string;
@@ -44,10 +73,14 @@ export interface LevelConfig {
   };
   projectileRadius: number;
   pieces: readonly LevelPiece[];
+  monkeys: readonly MonkeyPlacement[];
+  scoring: LevelScoring;
 }
 
 export interface Level {
   group: THREE.Group;
+  /** The data-driven configuration this level was built from. */
+  config: LevelConfig;
   slingshot: THREE.Group;
   /** Measured slingshot geometry and pouch/band handles for gameplay input. */
   slingshotModel: SlingshotModel;
@@ -71,66 +104,6 @@ interface LevelMaterials {
   coconut: THREE.MeshStandardMaterial;
   coconutSpot: THREE.MeshStandardMaterial;
 }
-
-export const LEVEL_1_1: LevelConfig = {
-  id: '1-1',
-  name: 'Level 1-1',
-  maxShots: 5,
-  slingshot: {
-    position: [-13, 0, 0],
-    // Aim exactly down +X at the target pivot; the fork's firing axis is +X.
-    rotationY: 0,
-  },
-  target: {
-    // The fort is designed around x = 11 on the z = 0 lane. Its front step and
-    // gate face local +Z, so a -90 degree yaw turns that front toward the
-    // slingshot (-X) while the pivot itself stays put.
-    pivot: [11, 0],
-    rotationY: -Math.PI / 2,
-  },
-  projectileRadius: 0.42,
-  pieces: [
-    // Stone foundation and front step. Both are part of the fixed plinth.
-    { kind: 'stone', position: [11, 0.3, 0], size: [8.4, 0.6, 5.6], physics: 'fixed', id: 'foundation' },
-    { kind: 'stone', position: [11, 0.15, 3.3], size: [6.6, 0.3, 1.2], physics: 'fixed' },
-
-    // Left stone pillar
-    { kind: 'stone', position: [8.8, 1.2, 0], size: [1.5, 1.2, 1.7], rotation: [0, 0.02, 0] },
-    { kind: 'stone', position: [8.8, 2.4, 0], size: [1.42, 1.2, 1.62], rotation: [0, -0.03, 0] },
-    { kind: 'stone', position: [8.8, 3.6, 0], size: [1.36, 1.2, 1.55], rotation: [0, 0.02, 0] },
-
-    // Right stone pillar
-    { kind: 'stone', position: [13.2, 1.2, 0], size: [1.5, 1.2, 1.7], rotation: [0, -0.02, 0] },
-    { kind: 'stone', position: [13.2, 2.4, 0], size: [1.42, 1.2, 1.62], rotation: [0, 0.03, 0] },
-    { kind: 'stone', position: [13.2, 3.6, 0], size: [1.36, 1.2, 1.55], rotation: [0, -0.02, 0] },
-
-    // Wooden crossbeam (deepened from 1.2 to 2.4 so the platform planks rest
-    // on a real support instead of a 2.5 cm knife edge) and the decorative
-    // braces that are mounted to it.
-    { kind: 'wood', position: [11, 4.45, 0], size: [6.8, 0.5, 2.4], id: 'crossbeam' },
-    { kind: 'wood', position: [8.8, 4.15, 0.62], size: [0.22, 1.1, 0.22], rotation: [0, 0, 0.55], physics: 'none', mount: 'crossbeam' },
-    { kind: 'wood', position: [13.2, 4.15, 0.62], size: [0.22, 1.1, 0.22], rotation: [0, 0, -0.55], physics: 'none', mount: 'crossbeam' },
-
-    // Upper platform planks
-    { kind: 'wood', position: [11, 4.85, -1.1], size: [4.4, 0.3, 1.05], id: 'front-plank' },
-    { kind: 'wood', position: [11, 4.85, 0], size: [4.4, 0.3, 1.05] },
-    { kind: 'wood', position: [11, 4.85, 1.1], size: [4.4, 0.3, 1.05] },
-
-    // Crates. The side stacks are nudged ~0.4 outward so their colliders
-    // clear the plinth edge instead of starting interpenetrated.
-    { kind: 'crate', position: [11, 5.7, 0], size: [1.4, 1.4, 1.4], rotation: [0, 0.12, 0] },
-    { kind: 'crate', position: [5.85, 0.7, 1.9], size: [1.4, 1.4, 1.4], rotation: [0, 0.18, 0] },
-    { kind: 'crate', position: [5.85, 2.1, 1.9], size: [1.4, 1.4, 1.4], rotation: [0, -0.12, 0] },
-    { kind: 'crate', position: [16.1, 0.7, 1.7], size: [1.4, 1.4, 1.4], rotation: [0, -0.15, 0] },
-    { kind: 'crate', position: [16.1, 0.7, -1.6], size: [1.4, 1.4, 1.4], rotation: [0, 0.22, 0] },
-    { kind: 'crate', position: [16.1, 2.1, 1.7], size: [1.4, 1.4, 1.4], rotation: [0, 0.08, 0] },
-
-    // Loose stone blocks, pushed clear of the plinth corners they overlapped.
-    { kind: 'stone', position: [18.35, 0.55, 2.8], size: [1.9, 1.1, 1.7], rotation: [0, 0.3, 0] },
-    { kind: 'stone', position: [18.2, 0.4, -2.5], size: [1.6, 0.8, 1.5], rotation: [0, -0.2, 0] },
-    { kind: 'stone', position: [5.8, 0.45, -3], size: [1.4, 0.9, 1.3], rotation: [0, 0.4, 0] },
-  ],
-};
 
 function createMaterials(): LevelMaterials {
   return {
@@ -274,7 +247,7 @@ function addBanner(
   return banner;
 }
 
-export function createLevel(config: LevelConfig = LEVEL_1_1): Level {
+export function createLevel(config: LevelConfig): Level {
   const group = new THREE.Group();
   group.name = `level-${config.id}`;
 
@@ -336,6 +309,7 @@ export function createLevel(config: LevelConfig = LEVEL_1_1): Level {
 
   return {
     group,
+    config,
     slingshot: slingshotModel.group,
     slingshotModel,
     target,

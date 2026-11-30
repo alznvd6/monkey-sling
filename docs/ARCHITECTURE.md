@@ -15,14 +15,17 @@
 - `physics/PhysicsConfig.ts`: central gravity, timestep, solver, ground and material
   tuning (re-uses the game loop's timestep constants).
 - `physics/CollisionGroups.ts`: packed Rapier interaction groups for ground, structure,
-  projectile, and reserved environment/monkey layers.
-- `physics/PhysicsSync.ts`: synchronize Three.js objects with Rapier rigid bodies.
+  projectile, and monkey layers (environment reserved).
+- `physics/PhysicsSync.ts`: synchronize Three.js objects with Rapier rigid bodies, report
+  world quiet, and re-parent visuals for safe disposal.
 - `physics/PhysicsDebug.ts`: dev-only T/R test launcher (not shipped).
 - `world/createEnvironment.ts`: build reusable island/environment elements.
-- `world/createLevel.ts`: construct a level from data.
-- `entities/`: create reusable slingshot, projectile, block, and monkey entities.
-- `gameplay/`: implement input-to-launch behavior, trajectory preview, and level state.
-- `ui/`: implement HUD and camera selection controls.
+- `world/createLevel.ts`: construct a level from a `LevelConfig` (pieces, monkeys, scoring).
+- `world/levels.ts`: the data-driven level catalogue (1-1, 1-2, 1-3).
+- `entities/`: reusable slingshot, projectile, block, and monkey entities.
+- `gameplay/`: slingshot input/launch, trajectory preview, level state, target tracking,
+  scoring, and outcome session.
+- `ui/`: HUD, camera selector, and the victory/defeat result overlay.
 
 ## Important design constraints
 
@@ -128,3 +131,64 @@ The projectile keeps the M2 gameplay mass (radius `0.42`, density `450` → ≈ 
 This is a stylised gameplay value chosen so a full-power draw reproduces the verified M2
 impact; it is not literal coconut mass. A full draw (40 m/s) matches the M2 test impulse and
 still topples the fort.
+
+## Gameplay, targets, and progression (M4)
+
+### Monkey targets
+
+- `entities/Monkey.ts` creates a stylised capsule body on the `MONKEY` collision layer
+  (collides with ground, structure, projectiles, and other monkeys). Its visual is a
+  procedural cartoon monkey; Rapier owns its transform like every other dynamic body.
+- Placement is data-driven: `LevelConfig.monkeys` lists `{ id, position, facing? }`.
+  `GameApp` maps the authored point through the level target's world matrix so the feet land
+  on the platform top. `Monkey.ts` contains no level-specific coordinates.
+- States are explicit: `ACTIVE → HIT → FALLING → DEFEATED` (HIT may recover to ACTIVE).
+  A projectile contact calls `markHit()` for feedback only; a light touch never eliminates.
+- Defeat requires displacement: the body centre falls `2.0 m` below spawn or moves `3.4 m`
+  horizontally. `Monkey.update()` returns `true` exactly once per monkey, on the transition
+  to `DEFEATED`, and applies a grey "knocked out" material.
+
+### Objective tracking and scoring
+
+- `gameplay/TargetManager.ts` owns the level's monkeys, counts defeated/remaining, and
+  emits at-most-once defeat events keyed by the stable level id. It never reads visual names.
+- `gameplay/Scoring.ts` documents and implements:
+  `score = defeatedMonkeys × pointsPerMonkey + unusedShots × unusedShotBonus` (bonus on
+  victory only). `ScoreKeeper` awards each monkey id once and finalises the bonus once.
+- Stars come from per-level score thresholds (`LevelConfig.scoring.stars`), so the rating
+  reflects efficiency with ammunition, not merely winning. Thresholds are authored so the
+  maximum score (all monkeys + all shots unused) grants three stars.
+
+### Level status and outcome
+
+- `gameplay/LevelState.ts` keeps the M3 interaction phase and adds a level status:
+  `loading → ready → playing → resolving → victory | defeat`. `canAim` requires a playable
+  status and available ammo, so aiming is refused after the level is over.
+- `gameplay/GameSession.ts` polls targets each fixed step and decides the outcome. Victory
+  waits for all projectiles to stop being active and for the world to be quiet (with a hard
+  `7 s` cap). Defeat is only considered after ammo is exhausted and waits for the same
+  settled condition. Neither can fire while the structure is still collapsing.
+- Restart/reload constructs a fresh `LevelState`, `TargetManager`, `ScoreKeeper`, and
+  `GameSession`; per-level score is reset while the session best score is retained.
+
+### Level catalogue, loading, and teardown
+
+- `world/levels.ts` defines three data-driven levels (1-1 intro, 1-2 intermediate,
+  1-3 advanced) with different structures, monkey counts (`3/4/5`), ammo (`5/5/6`), and
+  star thresholds.
+- `GameApp.loadLevel(index)` builds the level group, block bodies, monkeys, and gameplay
+  systems, resets the camera to the side view, and refreshes the HUD.
+- `GameApp.teardownLevel()` disposes the session and slingshot (including launched
+  projectiles and the trajectory preview), re-parents synced visuals under the old level
+  group, unregisters every level entity from `PhysicsSync`, removes every level body from
+  the Rapier world, then disposes the level group. The environment, ground collider, and
+  UI survive, so repeated loads do not duplicate or leak bodies. Button handlers are
+  disabled while a transition is pending, so Next/Retry cannot reload twice.
+
+### UI
+
+- `ui/HUD.ts` shows level, shots used/max, defeated/total targets, score, and the draw meter.
+- `ui/ResultOverlay.ts` is a single reusable card: victory shows stars, score, targets, shots
+  left, Replay, and (when another level exists) Next Level; defeat hides stars and offers
+  Retry. One overlay exists for the whole session, so overlays never stack. Camera controls
+  remain usable because the overlay only covers the canvas area it occupies.

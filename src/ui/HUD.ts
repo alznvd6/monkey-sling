@@ -3,6 +3,8 @@
   shots: number;
   maxShots: number;
   score: number;
+  targetsDefeated?: number;
+  targetsTotal?: number;
 }
 
 const LOGO_ICON = /* html */ `
@@ -20,16 +22,29 @@ const SHOTS_ICON = /* html */ `
   </svg>
 `;
 
+const TARGETS_ICON = /* html */ `
+  <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <circle cx="7" cy="9" r="2.4" fill="currentColor" />
+    <circle cx="17" cy="9" r="2.4" fill="currentColor" />
+    <circle cx="12" cy="12.5" r="6" stroke="currentColor" stroke-width="2" />
+    <circle cx="9.6" cy="11.4" r="1" fill="currentColor" />
+    <circle cx="14.4" cy="11.4" r="1" fill="currentColor" />
+    <path d="M9.4 15c1.5 1.3 3.7 1.3 5.2 0" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+  </svg>
+`;
+
 const SCORE_ICON = /* html */ `
   <svg viewBox="0 0 24 24" aria-hidden="true">
     <path d="m12 3 2.6 5.7 6.2.7-4.6 4.2 1.3 6.1-5.5-3.1-5.5 3.1 1.3-6.1L3.2 9.4l6.2-.7L12 3Z" fill="currentColor" />
   </svg>
 `;
 
-/** Minimal overlay HUD with a live power meter shown while drawing. */
+/** Minimal overlay HUD with live objective counts and a draw power meter. */
 export class HUD {
   private readonly root: HTMLElement;
+  private readonly levelElement: HTMLElement;
   private readonly shotsElement: HTMLElement;
+  private readonly targetsElement: HTMLElement;
   private readonly scoreElement: HTMLElement;
   private readonly powerElement: HTMLElement;
   private readonly powerFill: HTMLElement;
@@ -42,7 +57,7 @@ export class HUD {
         <div class="hud__logo">${LOGO_ICON}</div>
         <div class="hud__brand-text">
           <h1 class="hud__title">Monkey <span>Sling</span></h1>
-          <p class="hud__level"><span class="hud__level-dot"></span>${state.level}</p>
+          <p class="hud__level"><span class="hud__level-dot"></span><span data-hud="level">${state.level}</span></p>
         </div>
       </div>
       <div class="hud__stats">
@@ -51,6 +66,14 @@ export class HUD {
           <span class="hud__stat-copy">
             <span class="hud__stat-label">Shots</span>
             <strong class="hud__stat-value" data-hud="shots"></strong>
+          </span>
+        </div>
+        <span class="hud__divider" aria-hidden="true"></span>
+        <div class="hud__stat">
+          <span class="hud__stat-icon">${TARGETS_ICON}</span>
+          <span class="hud__stat-copy">
+            <span class="hud__stat-label">Targets</span>
+            <strong class="hud__stat-value" data-hud="targets"></strong>
           </span>
         </div>
         <span class="hud__divider" aria-hidden="true"></span>
@@ -77,27 +100,41 @@ export class HUD {
     `;
     container.append(power);
 
+    const level = this.root.querySelector<HTMLElement>('[data-hud="level"]');
     const shots = this.root.querySelector<HTMLElement>('[data-hud="shots"]');
+    const targets = this.root.querySelector<HTMLElement>('[data-hud="targets"]');
     const score = this.root.querySelector<HTMLElement>('[data-hud="score"]');
     const powerFill = power.querySelector<HTMLElement>('[data-power-fill]');
-    if (!shots || !score || !powerFill) {
+    if (!level || !shots || !targets || !score || !powerFill) {
       throw new Error('HUD value elements were not created.');
     }
 
+    this.levelElement = level;
     this.shotsElement = shots;
+    this.targetsElement = targets;
     this.scoreElement = score;
     this.powerElement = power;
     this.powerFill = powerFill;
+
     this.setShots(state.shots, state.maxShots);
+    this.setTargets(state.targetsDefeated ?? 0, state.targetsTotal ?? 0);
     this.setScore(state.score);
+  }
+
+  setLevel(name: string): void {
+    this.levelElement.textContent = name;
   }
 
   setShots(shots: number, maxShots: number): void {
     this.shotsElement.innerHTML = `${shots} <em>/ ${maxShots}</em>`;
   }
 
+  setTargets(defeated: number, total: number): void {
+    this.targetsElement.innerHTML = `${defeated} <em>/ ${total}</em>`;
+  }
+
   setScore(score: number): void {
-    this.scoreElement.textContent = String(score);
+    this.scoreElement.textContent = score.toLocaleString('en-US');
   }
 
   /** Shows the draw meter for 0..1, or hides it when passed null. */

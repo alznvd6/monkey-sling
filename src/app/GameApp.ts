@@ -1,14 +1,17 @@
 ﻿import * as THREE from 'three';
+import type { RigidBody } from '@dimforge/rapier3d';
 import { Renderer } from '../core/Renderer';
 import { GameLoop } from '../core/GameLoop';
 import { CameraController } from '../camera/CameraController';
 import { CAMERA_PRESETS, DEFAULT_CAMERA_MODE } from '../camera/cameraPresets';
 import { createEnvironment, GROUND_Y } from '../world/createEnvironment';
 import type { Environment } from '../world/createEnvironment';
-import { createLevel, LEVEL_1_1 } from '../world/createLevel';
-import type { Level } from '../world/createLevel';
+import { createLevel } from '../world/createLevel';
+import type { Level, LevelConfig } from '../world/createLevel';
+import { LEVELS } from '../world/levels';
 import { HUD } from '../ui/HUD';
 import { CameraSelector } from '../ui/CameraSelector';
+import { ResultOverlay } from '../ui/ResultOverlay';
 import { PhysicsWorld } from '../physics/PhysicsWorld';
 import { PhysicsSync } from '../physics/PhysicsSync';
 import type { PhysicsEntity } from '../physics/PhysicsSync';
@@ -16,9 +19,14 @@ import { PhysicsTestLauncher } from '../physics/PhysicsDebug';
 import { PHYSICS_CONFIG } from '../physics/PhysicsConfig';
 import { DynamicProjectile } from '../entities/Projectile';
 import { createBlockBody } from '../entities/DestructibleBlock';
+import { Monkey } from '../entities/Monkey';
 import { LevelState } from '../gameplay/LevelState';
 import { TrajectoryPreview } from '../gameplay/TrajectoryPreview';
 import { SlingshotController } from '../gameplay/SlingshotController';
+import { TargetManager } from '../gameplay/TargetManager';
+import { ScoreKeeper } from '../gameplay/Scoring';
+import { GameSession } from '../gameplay/GameSession';
+import type { LevelResult } from '../gameplay/GameSession';
 
 interface TestShot {
   projectile: DynamicProjectile;
@@ -37,17 +45,33 @@ export class GameApp {
 
   private renderer: Renderer | null = null;
   private scene: THREE.Scene | null = null;
+  private camera: THREE.PerspectiveCamera | null = null;
   private cameraController: CameraController | null = null;
   private loop: GameLoop | null = null;
   private environment: Environment | null = null;
-  private level: Level | null = null;
   private hud: HUD | null = null;
   private cameraSelector: CameraSelector | null = null;
+  private overlay: ResultOverlay | null = null;
   private physics: PhysicsWorld | null = null;
   private sync: PhysicsSync | null = null;
-  private slingshot: SlingshotController | null = null;
   private launcher: PhysicsTestLauncher | null = null;
   private unsubscribeCollisions: (() => void) | null = null;
+
+  // Per-level state. Rebuilt on every load; torn down before a new build.
+  private level: Level | null = null;
+  private levelState: LevelState | null = null;
+  private slingshot: SlingshotController | null = null;
+  private targets: TargetManager | null = null;
+  private scorer: ScoreKeeper | null = null;
+  private session: GameSession | null = null;
+  private currentLevelIndex = 0;
+  private loading = false;
+
+  private readonly levelBodies: RigidBody[] = [];
+  private readonly levelEntities: PhysicsEntity[] = [];
+  private readonly monkeyColliders = new Map<number, Monkey>();
+  private readonly bestScores = new Map<string, number>();
+
   private readonly testShots: TestShot[] = [];
   private readonly collisionLog: CollisionRecord[] = [];
   private launchPoint: THREE.Vector3 | null = null;
@@ -90,10 +114,6 @@ export class GameApp {
     const environment = createEnvironment();
     scene.add(environment.group);
 
-    const level = createLevel(LEVEL_1_1);
-    scene.add(level.group);
-    level.group.updateMatrixWorld(true);
-
     const cameraController = new CameraController(
       camera,
       renderer.domElement,
@@ -107,11 +127,14 @@ export class GameApp {
       cameraController.setAspect(width / height);
     });
 
+    const initial = LEVELS[0];
     const hud = new HUD(ui, {
-      level: LEVEL_1_1.name,
+      level: initial.name,
       shots: 0,
-      maxShots: LEVEL_1_1.maxShots,
+      maxShots: initial.maxShots,
       score: 0,
+      targetsDefeated: 0,
+      targetsTotal: initial.monkeys.length,
     });
 
     const cameraSelector = new CameraSelector(
@@ -124,28 +147,28 @@ export class GameApp {
       DEFAULT_CAMERA_MODE,
     );
 
-    const levelState = new LevelState(LEVEL_1_1.maxShots);
+    const overlay = new ResultOverlay(ui, {
+      onNext: () => this.goToNextLevel(),
+      onReplay: () => this.restartLevel(),
+    });
 
     const loop = new GameLoop(
-      (delta, elapsed) => {
-        // Fixed step: physics first, then mirror its transforms, then animate
-        // presentation-only systems. Rendering happens at variable rate.
-        this.physics?.step();
-        this.sync?.sync();
-        environment.update(delta, elapsed);
-        cameraController.update(delta);
-        this.slingshot?.update(delta);
+      (delta, elapsed) => this.tick(delta, elapsed),
+      () => {
+        if (this.renderer && this.scene && this.camera) {
+          this.renderer.render(this.scene, this.camera);
+        }
       },
-      () => renderer.render(scene, camera),
     );
 
     this.renderer = renderer;
     this.scene = scene;
+    this.camera = camera;
     this.cameraController = cameraController;
     this.environment = environment;
-    this.level = level;
     this.hud = hud;
     this.cameraSelector = cameraSelector;
+    this.overlay = overlay;
     this.loop = loop;
 
     let physics: PhysicsWorld;
@@ -165,93 +188,19 @@ export class GameApp {
     const ground = physics.createGround(GROUND_Y);
     sync.register({ label: 'ground', ...ground, dynamic: false });
 
-    for (const piece of level.pieces) {
-      if (piece.physics === 'none') {
-        continue;
-      }
-      const dynamic = piece.physics === 'dynamic';
-      const block = createBlockBody(physics.rapier, physics.world, {
-        object: piece.object,
-        kind: piece.kind,
-        size: piece.size,
-        dynamic,
-      });
-      sync.register({
-        label: piece.kind,
-        ...block,
-        object: piece.object,
-        dynamic,
-        attachObject: dynamic,
-      });
-    }
-    sync.sync();
-
-    this.launchPoint = level.projectile.getWorldPosition(new THREE.Vector3());
-
-    const preview = new TrajectoryPreview({
-      gravity: new THREE.Vector3(
-        PHYSICS_CONFIG.gravity.x,
-        PHYSICS_CONFIG.gravity.y,
-        PHYSICS_CONFIG.gravity.z,
-      ),
-      stopY: GROUND_Y + LEVEL_1_1.projectileRadius,
-    });
-
-    this.slingshot = new SlingshotController({
-      camera,
-      domElement: renderer.domElement,
-      scene,
-      slingshot: level.slingshotModel,
-      loadedVisual: level.projectile,
-      rapier: physics.rapier,
-      world: physics.world,
-      sync,
-      preview,
-      levelState,
-      hud,
-      cameraController,
-      projectileRadius: LEVEL_1_1.projectileRadius,
-    });
-
     this.unsubscribeCollisions = physics.onCollision((event) => {
-      const a = sync.getByCollider(event.colliderA)?.label ?? 'unknown';
-      const b = sync.getByCollider(event.colliderB)?.label ?? 'unknown';
-      this.collisionLog.push({ a, b, started: event.started });
-      if (this.collisionLog.length > 200) {
-        this.collisionLog.splice(0, this.collisionLog.length - 200);
-      }
+      this.handleCollision(event.colliderA, event.colliderB, event.started);
     });
+
+    this.loadLevel(0);
 
     if (import.meta.env.DEV) {
       this.launcher = new PhysicsTestLauncher({
         launch: () => this.spawnTestProjectile(),
-        reset: () => this.resetPhysicsTest(),
+        reset: () => this.restartLevel(),
       });
       this.launcher.attach();
-
-      // Dev-only inspection handle for the test harness; never shipped.
-      (window as unknown as Record<string, unknown>).__debug = {
-        THREE,
-        game: this,
-        cameraController,
-        cameraSelector,
-        camera,
-        scene,
-        level,
-        hud,
-        loop,
-        renderer: renderer.renderer,
-        presets: CAMERA_PRESETS,
-        physics,
-        sync,
-        slingshot: this.slingshot,
-        levelState,
-        physicsConfig: PHYSICS_CONFIG,
-        testShots: this.testShots,
-        collisionLog: this.collisionLog,
-        spawnTestProjectile: () => this.spawnTestProjectile(),
-        resetPhysics: () => this.resetPhysicsTest(),
-      };
+      this.refreshDebug();
     }
 
     loop.start();
@@ -264,21 +213,11 @@ export class GameApp {
     this.launcher?.dispose();
     this.launcher = null;
 
-    for (const shot of this.testShots) {
-      this.despawnTestShot(shot);
-    }
-    this.testShots.length = 0;
-
-    this.slingshot?.dispose();
-    this.slingshot = null;
+    this.teardownLevel();
 
     this.unsubscribeCollisions?.();
     this.unsubscribeCollisions = null;
 
-    // Give synced visuals back to the level so its disposal pass frees them.
-    if (this.sync && this.level) {
-      this.sync.collectObjects(this.level.group);
-    }
     this.sync?.dispose();
     this.sync = null;
 
@@ -287,6 +226,9 @@ export class GameApp {
 
     this.cameraSelector?.dispose();
     this.cameraSelector = null;
+
+    this.overlay?.dispose();
+    this.overlay = null;
 
     this.hud?.dispose();
     this.hud = null;
@@ -300,19 +242,316 @@ export class GameApp {
       this.environment = null;
     }
 
-    if (this.level) {
-      this.scene?.remove(this.level.group);
-      this.level.dispose();
-      this.level = null;
-    }
-
     this.renderer?.dispose();
     this.renderer = null;
     this.scene = null;
+    this.camera = null;
 
     this.root.replaceChildren();
     this.started = false;
   }
+
+  /** Sum of the best score achieved on each completed level this session. */
+  get sessionScore(): number {
+    let total = 0;
+    for (const score of this.bestScores.values()) {
+      total += score;
+    }
+    return total;
+  }
+
+  get levelIndex(): number {
+    return this.currentLevelIndex;
+  }
+
+  /** Number of levels defined in the catalogue. */
+  get levelCount(): number {
+    return LEVELS.length;
+  }
+
+  // ---- Level lifecycle -------------------------------------------------
+
+  private loadLevel(index: number): void {
+    if (
+      this.loading ||
+      !this.physics ||
+      !this.sync ||
+      !this.scene ||
+      !this.hud ||
+      !this.cameraController ||
+      !this.cameraSelector ||
+      !this.overlay
+    ) {
+      return;
+    }
+    if (index < 0 || index >= LEVELS.length) {
+      return;
+    }
+
+    this.loading = true;
+    try {
+      this.teardownLevel();
+      this.currentLevelIndex = index;
+      const config = LEVELS[index];
+      this.buildLevel(config);
+      this.overlay.hide();
+      this.cameraController.resetTo('side');
+      this.cameraSelector.setActive('side');
+      this.hud.setLevel(config.name);
+      this.hud.setShots(0, config.maxShots);
+      this.hud.setTargets(0, config.monkeys.length);
+      this.hud.setScore(0);
+      this.levelState?.setStatus('ready');
+      this.session?.markReady();
+      this.refreshDebug();
+    } finally {
+      this.loading = false;
+    }
+  }
+
+  private buildLevel(config: LevelConfig): void {
+    const physics = this.physics!;
+    const sync = this.sync!;
+    const scene = this.scene!;
+
+    const level = createLevel(config);
+    scene.add(level.group);
+    level.group.updateMatrixWorld(true);
+    this.level = level;
+
+    for (const piece of level.pieces) {
+      if (piece.physics === 'none') {
+        continue;
+      }
+      const dynamic = piece.physics === 'dynamic';
+      const block = createBlockBody(physics.rapier, physics.world, {
+        object: piece.object,
+        kind: piece.kind,
+        size: piece.size,
+        dynamic,
+      });
+      const entity = sync.register({
+        label: piece.kind,
+        ...block,
+        object: piece.object,
+        dynamic,
+        attachObject: dynamic,
+      });
+      this.levelBodies.push(block.body);
+      this.levelEntities.push(entity);
+    }
+    sync.sync();
+
+    const targets = new TargetManager();
+    if (this.hud) {
+      this.hud.setTargets(0, config.monkeys.length);
+    }
+    for (const placement of config.monkeys) {
+      const feet = this.monkeyWorldFeet(level, placement.position);
+      const monkey = new Monkey(physics.rapier, physics.world, {
+        id: `${config.id}-${placement.id}`,
+        feet,
+        facing: placement.facing,
+      });
+      const entity = sync.register({
+        label: 'monkey',
+        body: monkey.body,
+        collider: monkey.collider,
+        object: monkey.object,
+        dynamic: true,
+        attachObject: true,
+      });
+      this.monkeyColliders.set(monkey.collider.handle, monkey);
+      this.levelBodies.push(monkey.body);
+      this.levelEntities.push(entity);
+      targets.register(monkey);
+    }
+    sync.sync();
+
+    this.launchPoint = level.projectile.getWorldPosition(new THREE.Vector3());
+
+    const levelState = new LevelState(config.maxShots);
+    const scorer = new ScoreKeeper(config.scoring);
+    const preview = new TrajectoryPreview({
+      gravity: new THREE.Vector3(
+        PHYSICS_CONFIG.gravity.x,
+        PHYSICS_CONFIG.gravity.y,
+        PHYSICS_CONFIG.gravity.z,
+      ),
+      stopY: GROUND_Y + config.projectileRadius,
+    });
+
+    const session = new GameSession({
+      levelState,
+      targets,
+      scorer,
+      config,
+      onTargetsChanged: (defeated, total) => this.hud?.setTargets(defeated, total),
+      onScoreChanged: (score) => this.hud?.setScore(score),
+      onStatusChanged: (status) => {
+        if (status === 'victory' || status === 'defeat' || status === 'resolving') {
+          this.slingshot?.cancelAim();
+        }
+      },
+      onVictory: (result) => this.handleVictory(result),
+      onDefeat: (result) => this.handleDefeat(result),
+    });
+
+    this.targets = targets;
+    this.scorer = scorer;
+    this.levelState = levelState;
+    this.session = session;
+
+    this.slingshot = new SlingshotController({
+      camera: this.camera!,
+      domElement: this.renderer!.domElement,
+      scene,
+      slingshot: level.slingshotModel,
+      loadedVisual: level.projectile,
+      rapier: physics.rapier,
+      world: physics.world,
+      sync,
+      preview,
+      levelState,
+      hud: this.hud!,
+      cameraController: this.cameraController!,
+      projectileRadius: config.projectileRadius,
+      onShotFired: () => this.session?.notifyShotFired(),
+    });
+  }
+
+  private teardownLevel(): void {
+    const session = this.session;
+    const slingshot = this.slingshot;
+    const level = this.level;
+
+    if (session) {
+      session.dispose();
+      if (this.levelState && !this.levelState.isFinished) {
+        this.levelState.setStatus('loading');
+      }
+    }
+    this.session = null;
+    this.scorer = null;
+
+    if (slingshot) {
+      slingshot.dispose();
+    }
+    this.slingshot = null;
+
+    for (const shot of this.testShots.splice(0, this.testShots.length)) {
+      this.despawnTestShot(shot);
+    }
+
+    if (level && this.sync && this.physics) {
+      // Move dynamic block and monkey visuals back under the level so its
+      // disposal pass frees their geometry and materials.
+      this.sync.collectObjects(level.group);
+    }
+
+    for (const entity of this.levelEntities) {
+      this.sync?.unregister(entity);
+    }
+    this.levelEntities.length = 0;
+
+    if (this.physics) {
+      for (const body of this.levelBodies) {
+        this.physics.world.removeRigidBody(body);
+      }
+    }
+    this.levelBodies.length = 0;
+
+    if (level) {
+      this.scene?.remove(level.group);
+      level.dispose();
+    }
+    this.level = null;
+
+    this.levelState = null;
+    this.targets = null;
+    this.monkeyColliders.clear();
+    this.launchPoint = null;
+    this.collisionLog.length = 0;
+  }
+
+  private monkeyWorldFeet(level: Level, position: readonly [number, number, number]): THREE.Vector3 {
+    const [pivotX, pivotZ] = level.config.target.pivot;
+    const local = new THREE.Vector3(
+      position[0] - pivotX,
+      position[1],
+      position[2] - pivotZ,
+    );
+    level.target.updateWorldMatrix(true, false);
+    return level.target.localToWorld(local);
+  }
+
+  private handleVictory(result: LevelResult): void {
+    const best = this.bestScores.get(result.levelId) ?? 0;
+    if (result.score > best) {
+      this.bestScores.set(result.levelId, result.score);
+    }
+    const isFinal = this.currentLevelIndex >= LEVELS.length - 1;
+    const hasNext = this.currentLevelIndex < LEVELS.length - 1;
+    this.overlay?.showVictory(result, { hasNext, isFinal });
+  }
+
+  private handleDefeat(result: LevelResult): void {
+    this.overlay?.showDefeat(result);
+  }
+
+  private goToNextLevel(): void {
+    if (this.currentLevelIndex >= LEVELS.length - 1) {
+      return;
+    }
+    this.loadLevel(this.currentLevelIndex + 1);
+  }
+
+  private restartLevel(): void {
+    this.loadLevel(this.currentLevelIndex);
+  }
+
+  // ---- Frame loop ------------------------------------------------------
+
+  private tick(delta: number, elapsed: number): void {
+    this.physics?.step();
+    this.sync?.sync();
+
+    if (this.session) {
+      const context = {
+        activeProjectiles: this.slingshot?.hasActiveProjectiles() ?? false,
+        worldQuiet: this.sync?.isQuiet() ?? true,
+      };
+      this.session.update(delta, context);
+    }
+
+    this.slingshot?.update(delta);
+    this.environment?.update(delta, elapsed);
+    this.cameraController?.update(delta);
+  }
+
+  // ---- Collisions ------------------------------------------------------
+
+  private handleCollision(colliderA: number, colliderB: number, started: boolean): void {
+    const a = this.sync?.getByCollider(colliderA) ?? null;
+    const b = this.sync?.getByCollider(colliderB) ?? null;
+    const aLabel = a?.label ?? 'unknown';
+    const bLabel = b?.label ?? 'unknown';
+    this.collisionLog.push({ a: aLabel, b: bLabel, started });
+    if (this.collisionLog.length > 200) {
+      this.collisionLog.splice(0, this.collisionLog.length - 200);
+    }
+
+    if (!started) {
+      return;
+    }
+    if (aLabel === 'monkey' && bLabel === 'projectile') {
+      this.monkeyColliders.get(colliderA)?.markHit();
+    } else if (bLabel === 'monkey' && aLabel === 'projectile') {
+      this.monkeyColliders.get(colliderB)?.markHit();
+    }
+  }
+
+  // ---- Dev helpers -----------------------------------------------------
 
   /** Dev-only: fires a physics test shot from the pouch along +X. */
   spawnTestProjectile(): PhysicsEntity | null {
@@ -346,22 +585,78 @@ export class GameApp {
     return entity;
   }
 
-  /** Dev-only: restores the fort and removes every test projectile. */
-  resetPhysicsTest(): void {
-    const shots = this.testShots.splice(0, this.testShots.length);
-    for (const shot of shots) {
-      this.despawnTestShot(shot);
-    }
-    this.collisionLog.length = 0;
-    this.slingshot?.reset();
-    this.sync?.reset();
-  }
-
   private despawnTestShot(shot: TestShot): void {
     if (!this.physics || !this.sync) {
       return;
     }
     shot.projectile.dispose(this.physics.world);
     this.sync.unregister(shot.entity);
+  }
+
+  /** Dev/verification: applies a strong impulse to knock a monkey off. */
+  knockMonkey(id: string): boolean {
+    const monkey = this.findMonkey(id);
+    if (!monkey) {
+      return false;
+    }
+    monkey.body.applyImpulse({ x: 900, y: 280, z: 0 }, true);
+    return true;
+  }
+
+  /** Dev/verification: teleports a monkey below its defeat line. */
+  dropMonkey(id: string): boolean {
+    const monkey = this.findMonkey(id);
+    if (!monkey) {
+      return false;
+    }
+    const t = monkey.body.translation();
+    // Move clear of the fort so the body settles on open ground rather than
+    // jittering inside structure colliders while the win condition waits.
+    monkey.body.setTranslation({ x: t.x - 10, y: monkey.defeatY - 2.5, z: t.z }, true);
+    monkey.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    monkey.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    return true;
+  }
+
+  private findMonkey(id: string): Monkey | undefined {
+    return this.targets?.getMonkey(id);
+  }
+
+  private refreshDebug(): void {
+    if (!import.meta.env.DEV) {
+      return;
+    }
+    (window as unknown as Record<string, unknown>).__debug = {
+      THREE,
+      game: this,
+      cameraController: this.cameraController,
+      cameraSelector: this.cameraSelector,
+      camera: this.camera,
+      scene: this.scene,
+      hud: this.hud,
+      overlay: this.overlay,
+      loop: this.loop,
+      renderer: this.renderer?.renderer,
+      presets: CAMERA_PRESETS,
+      physics: this.physics,
+      sync: this.sync,
+      level: this.level,
+      slingshot: this.slingshot,
+      levelState: this.levelState,
+      session: this.session,
+      targets: this.targets,
+      scorer: this.scorer,
+      levelIndex: this.currentLevelIndex,
+      levelCount: LEVELS.length,
+      sessionScore: () => this.sessionScore,
+      physicsConfig: PHYSICS_CONFIG,
+      testShots: this.testShots,
+      collisionLog: this.collisionLog,
+      spawnTestProjectile: () => this.spawnTestProjectile(),
+      resetPhysics: () => this.restartLevel(),
+      loadLevel: (index: number) => this.loadLevel(index),
+      knockMonkey: (id: string) => this.knockMonkey(id),
+      dropMonkey: (id: string) => this.dropMonkey(id),
+    };
   }
 }
