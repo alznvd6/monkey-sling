@@ -51,14 +51,15 @@ export const CAMERA_PRESETS: Record<CameraMode, CameraPreset> = {
     adaptive: true,
   },
   pov: {
-    // Standing eye position just behind the level slingshot (x = -13, z = 0)
-    // and slightly to its right, looking down the play lane at the target
-    // fort. The small lateral offset keeps the fork, bands, and loaded pouch
-    // in the left foreground while the fort stays centred above the fork. The
-    // offset is deliberately small so the fork remains inside portrait and
-    // narrow-window frames; adaptive FOV adds the remaining horizontal margin.
-    position: [-18.6, 5, 2],
-    target: [11, 3.9, 0],
+    // Eye 6 units behind the slingshot (x = -13) and centred on the lane
+    // (z = 0), 4.7 above the plateau, looking down the lane along the +X
+    // launch axis. The fork lies in the YZ plane, so its tips sit at
+    // z = +/-1.1 and both arms frame the fortified gate from the left and
+    // right; the loaded coconut hangs centred just below the opening. The
+    // eye is above the tips and pitched ~2 degrees down so the fort's base
+    // clears the arms: the arms and bands occlude none of the fort.
+    position: [-19, 6.1, 0],
+    target: [11, 5, 0],
     fov: 60,
     adaptive: true,
   },
