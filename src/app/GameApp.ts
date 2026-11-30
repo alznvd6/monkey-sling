@@ -19,7 +19,7 @@ import { PhysicsTestLauncher } from '../physics/PhysicsDebug';
 import { PHYSICS_CONFIG } from '../physics/PhysicsConfig';
 import { DynamicProjectile } from '../entities/Projectile';
 import { createBlockBody } from '../entities/DestructibleBlock';
-import { Monkey } from '../entities/Monkey';
+import { Monkey, yawToward } from '../entities/Monkey';
 import { LevelState } from '../gameplay/LevelState';
 import { TrajectoryPreview } from '../gameplay/TrajectoryPreview';
 import { SlingshotController } from '../gameplay/SlingshotController';
@@ -346,12 +346,15 @@ export class GameApp {
     if (this.hud) {
       this.hud.setTargets(0, config.monkeys.length);
     }
+    // Monkeys stand on the fort but defend it: turn each one to face the
+    // incoming projectile (the slingshot) unless the level data overrides it.
+    const slingshotPosition = level.slingshot.getWorldPosition(new THREE.Vector3());
     for (const placement of config.monkeys) {
       const feet = this.monkeyWorldFeet(level, placement.position);
       const monkey = new Monkey(physics.rapier, physics.world, {
         id: `${config.id}-${placement.id}`,
         feet,
-        facing: placement.facing,
+        facing: placement.facing ?? yawToward(feet, slingshotPosition),
       });
       const entity = sync.register({
         label: 'monkey',

@@ -156,3 +156,95 @@ Screenshots in `docs/screenshots/m4/`:
 
 - Commit message: `feat: implement gameplay and level progression`.
 - Local only — **not pushed**. `.qoder/` is excluded from staging.
+
+---
+
+# M4 Visual Correction — Monkey and Obstacle Facing Direction
+
+**Status: COMPLETE.** Follow-up on the M4 checkpoint; no gameplay, scoring,
+camera, or environment behavior was changed.
+
+## Gameplay direction
+
+The slingshot sits at world `(-13, GROUND_Y, 0)` and fires along **+X**; the fort
+is centred at `x = 11`. The shooter therefore looks along **+X** and every
+target's meaningful front should point at approximately world **−X**.
+
+## What was actually wrong
+
+Measured with world quaternions in headless Chrome before editing (all three
+levels, every instance):
+
+- **All 12 monkeys** (3 in 1-1, 4 in 1-2, 5 in 1-3) were wrong. The model's front
+  is its local **+Z** (belly patch, face mask, muzzle, nose, and eyes all sit at
+  positive local Z). With no `facing` authored, `facing` defaulted to `0`, so the
+  world forward was **`(0, 0, 1)`**. Every monkey stands on the `z = 0` lane, so
+  `D = normalize(S − T) = (-1, 0, 0)` and **`dot(targetForward, D) = 0`**.
+  Their Rapier body quaternions matched the visuals, so the bodies were equally
+  wrong; this was not a visual-only mismatch.
+- **Structural pieces were already correct.** Pieces are authored in the target
+  group, which carries a **−π/2** yaw. Local +Z (the fort's designed front:
+  front step, front plank, crate X-brace) therefore maps to world **−X**.
+  Measured `dot(forward, −X)` was **1.0000** for foundations, steps, pillars,
+  crossbeams, and planks. Crates measured **0.9759–0.9968** in 1-1 and
+  0.9950–0.9968 in 1-2/1-3, entirely from the intentional authored yaw jitter
+  (0.08–0.22 rad).
+- Loose stones and plain wood blocks are symmetric boxes. Their irregular
+  authored yaw has no front, so they were left untouched. The slingshot,
+  environment, launch axis, and banner were not rotated. (The flat, double-sided
+  banner flag is deliberately turned to read from the side camera and has no
+  collider; it is decor, not a directional obstacle.)
+
+## Fix
+
+- `entities/Monkey.ts` now exports `yawToward(origin, point)`, which returns
+  `atan2(dx, dz)` — the yaw that turns the model's local +Z toward a world point.
+  `MonkeySpawn.facing` is now **required** so no caller can silently fall back to
+  a +Z-facing default.
+- `app/GameApp.ts` derives each monkey's facing from the level's actual slingshot
+  world position: `facing = placement.facing ?? yawToward(feet, slingshotWorld)`.
+  The explicit per-placement `facing` override is preserved for future levels.
+- The same yaw feeds **both** the Three.js visual rotation and the Rapier body
+  quaternion in the `Monkey` constructor, so physics and rendering stay in sync.
+  No post-hoc visual-only rotation, no parent-group edits, no double yaw.
+- World positions, scales, capsule dimensions, and collider placement are
+  unchanged. Only the yaw changed.
+
+## Applied rotation and measured result
+
+Every monkey received **`rotation.y = -π/2` (−1.5708 rad)**. Derived yaw equals
+−π/2 exactly because all authored monkey positions lie on the `z = 0` lane.
+
+| Level | Monkeys | Before: F / D / dot | After: F / D / dot | Body·visual |
+|---|---|---|---|---|
+| 1-1 | 3 | `(0,0,1)` / `(-1,0,0)` / **0** | `(-1,0,0)` / `(-1,0,0)` / **1.0000** | 1.0000 |
+| 1-2 | 4 | `(0,0,1)` / `(-1,0,0)` / **0** | `(-1,0,0)` / `(-1,0,0)` / **1.0000** | 1.0000 |
+| 1-3 | 5 | `(0,0,1)` / `(-1,0,0)` / **0** | `(-1,0,0)` / `(-1,0,0)` / **1.0000** | 1.0000 |
+
+Crate front check (decorated X-brace, `dot(forward, −X)`): 1-1
+`0.9759 / 0.9838 / 0.9888 / 0.9928 / 0.9928 / 0.9968`; 1-2 `0.9950`; 1-3
+`0.9968` — all facing the shooter side within the authored jitter. (Against the
+per-crate `D` vector the off-lane 1-1 crates read 0.9145–0.9988 because their
+`D` is angled while the fort front is a single plane; that is geometry, not a
+facing error.)
+
+## Verification
+
+Headless Chrome (CDP) at 1280x720, real camera-selector buttons:
+
+- **39/39 assertions pass, zero console errors/exceptions.**
+- All three levels load `ready` with all monkeys `ACTIVE`, upright, unit scale,
+  `dot = 1.0000`, and body/visual yaw agreement `1.0000` at every spawn.
+- All four camera modes activate the correct button in every level: Side,
+  Isometric, Orbit, POV.
+- Gameplay regression: real side-view drag shows aim, draw meter, and trajectory
+  preview; release spends one shot, sets `playing`, and moves the fort by
+  **3.73 m** (M2/M3 destruction intact). Monkey body/visual sync stays exact
+  after impact. POV drag shows aim/power/preview and fires a shot.
+- `npm run build` passes (TypeScript + Vite; only the known chunk-size
+  advisory).
+
+Screenshots: `docs/screenshots/m4/orientation/`
+`01–04` level 1-1 side/isometric/orbit/POV, `05–08` level 1-2,
+`09–12` level 1-3, `13` side aim preview, `14` POV aim preview.
+POV is the key check: all visible monkey faces now look back at the shooter.

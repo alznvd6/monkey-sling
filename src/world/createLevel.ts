@@ -39,7 +39,11 @@ export interface MonkeyPlacement {
   /** Stable per-level target id; never derived from a visual object name. */
   id: string;
   position: readonly [number, number, number];
-  /** Optional yaw in radians (0 faces the side-view camera, +Z). */
+  /**
+   * Optional world-space yaw override in radians. When omitted, the monkey is
+   * turned to face the slingshot (world -X for the current levels), so level
+   * data does not need to repeat the orientation.
+   */
   facing?: number;
 }
 

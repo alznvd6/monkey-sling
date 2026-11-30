@@ -12,8 +12,19 @@ export interface MonkeySpawn {
   id: string;
   /** World-space point where the monkey's feet rest (the platform top). */
   feet: THREE.Vector3;
-  /** Optional yaw in radians (0 faces +Z, toward the side-view camera). */
-  facing?: number;
+  /**
+   * World-space yaw in radians. The model's front is local +Z, so facing the
+   * shooter (world -X) is `-PI / 2`; use `yawToward` to derive it.
+   */
+  facing: number;
+}
+
+/**
+ * Yaw that turns the model's local +Z front toward `point` when viewed from
+ * `origin` (both world space). Keeps the model upright.
+ */
+export function yawToward(origin: THREE.Vector3, point: THREE.Vector3): number {
+  return Math.atan2(point.x - origin.x, point.z - origin.z);
 }
 
 export interface MonkeyOptions {
@@ -183,7 +194,7 @@ export class Monkey {
 
     const standOffset = halfHeight + radius;
     const centerY = spawn.feet.y + standOffset + SPAWN_GAP;
-    const facing = spawn.facing ?? 0;
+    const facing = spawn.facing;
 
     const model = createMonkeyModel(standOffset);
     this.fur = model.fur;
