@@ -72,10 +72,34 @@
 - Deviations: monkey targets are M4 (none exist yet); the loaded pouch coconut is a static
   visual until the M3 launch mechanic.
 
-## M3 - Slingshot mechanics
-- [ ] Pointer drag input
-- [ ] Launch force and release behavior
-- [ ] Trajectory preview
+## M3 - Slingshot mechanics (complete)
+- [x] Pointer drag input
+- [x] Launch force and release behavior
+- [x] Trajectory preview
+
+**Implemented**
+- `gameplay/LevelState.ts`: ammo + phase machine (`ready/aiming/launched/reloading/out-of-ammo`).
+- `gameplay/SlingshotController.ts`: Pointer Events drag with camera-aware mapping, forgiving
+  ray-sphere pick, capture-phase orbit lock, draw constraints, real Rapier launch, reload
+  timer, cancel/cleanup paths.
+- `gameplay/TrajectoryPreview.ts`: dotted ballistic preview sampling the same velocity vector
+  as the launch (`p(t) = p0 + v0 t + 0.5 g t²`); preallocated geometry, disposed on stop.
+- `entities/createSlingshot.ts`: exposes measured anchors and `setPouch()`; bands are reusable
+  stretched cylinders (no geometry rebuild while dragging).
+- `ui/HUD.ts` + CSS: bottom-centre draw/power meter shown only while aiming.
+- `camera/CameraController.ts`: `lockInteraction()` so a draw never rotates orbit.
+- Same launch vector drives preview and projectile; firing spends a shot and reloads after
+  `0.35 s`. Camera switches/blur/pointercancel abort a draw without spending ammo.
+
+**Verification** (`docs/M3_RESUME_REPORT.md`, `docs/screenshots/m3/`)
+- Side, isometric, orbit, and POV all grab, draw, show the preview + power meter, launch, and
+  reload; ammo counts down `5 → out-of-ammo`.
+- Full draw launches at ~`39.9 m/s` matching the drawn direction; a well-aimed shot moves
+  several fort bodies (max displacement `5.68 m`) — M2 destruction preserved.
+- Orbit input is disabled during a draw (`controls.enabled === false`) and restored on release;
+  camera switch mid-aim cancels cleanly; blur cancels with no shot spent.
+- `R` resets shots, launched projectiles, and fort; `T` test launcher still works. No console
+  errors or exceptions. `npm run build` passes.
 
 ## M4 - Gameplay
 - [ ] Destructible wooden and stone blocks

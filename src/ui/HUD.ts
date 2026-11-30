@@ -26,11 +26,13 @@ const SCORE_ICON = /* html */ `
   </svg>
 `;
 
-/** Minimal overlay HUD. Values can be updated once gameplay lands in M4. */
+/** Minimal overlay HUD with a live power meter shown while drawing. */
 export class HUD {
   private readonly root: HTMLElement;
   private readonly shotsElement: HTMLElement;
   private readonly scoreElement: HTMLElement;
+  private readonly powerElement: HTMLElement;
+  private readonly powerFill: HTMLElement;
 
   constructor(container: HTMLElement, state: HudState) {
     this.root = document.createElement('header');
@@ -64,14 +66,28 @@ export class HUD {
 
     container.append(this.root);
 
+    const power = document.createElement('div');
+    power.className = 'power-meter';
+    power.hidden = true;
+    power.innerHTML = /* html */ `
+      <span class="power-meter__label">Draw</span>
+      <span class="power-meter__track">
+        <span class="power-meter__fill" data-power-fill></span>
+      </span>
+    `;
+    container.append(power);
+
     const shots = this.root.querySelector<HTMLElement>('[data-hud="shots"]');
     const score = this.root.querySelector<HTMLElement>('[data-hud="score"]');
-    if (!shots || !score) {
+    const powerFill = power.querySelector<HTMLElement>('[data-power-fill]');
+    if (!shots || !score || !powerFill) {
       throw new Error('HUD value elements were not created.');
     }
 
     this.shotsElement = shots;
     this.scoreElement = score;
+    this.powerElement = power;
+    this.powerFill = powerFill;
     this.setShots(state.shots, state.maxShots);
     this.setScore(state.score);
   }
@@ -84,7 +100,22 @@ export class HUD {
     this.scoreElement.textContent = String(score);
   }
 
+  /** Shows the draw meter for 0..1, or hides it when passed null. */
+  setPower(ratio: number | null): void {
+    if (ratio === null) {
+      this.powerElement.hidden = true;
+      this.powerElement.dataset.value = '0';
+      this.powerFill.style.transform = 'scaleX(0)';
+      return;
+    }
+    const clamped = Math.min(1, Math.max(0, ratio));
+    this.powerElement.hidden = false;
+    this.powerElement.dataset.value = clamped.toFixed(3);
+    this.powerFill.style.transform = `scaleX(${clamped})`;
+  }
+
   dispose(): void {
+    this.powerElement.remove();
     this.root.remove();
   }
 }

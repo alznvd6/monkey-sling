@@ -1,5 +1,6 @@
 ﻿import * as THREE from 'three';
 import { createSlingshot } from '../entities/createSlingshot';
+import type { SlingshotModel } from '../entities/createSlingshot';
 import { createCoconutModel } from '../entities/Projectile';
 import type { BlockPhysicsRole } from '../entities/DestructibleBlock';
 import { GROUND_Y } from './createEnvironment';
@@ -48,6 +49,8 @@ export interface LevelConfig {
 export interface Level {
   group: THREE.Group;
   slingshot: THREE.Group;
+  /** Measured slingshot geometry and pouch/band handles for gameplay input. */
+  slingshotModel: SlingshotModel;
   target: THREE.Group;
   projectile: THREE.Object3D;
   /** Every structural piece with its authored physics role. */
@@ -311,14 +314,14 @@ export function createLevel(config: LevelConfig = LEVEL_1_1): Level {
     pieces[frontPlank].object.attach(banner);
   }
 
-  const slingshot = createSlingshot();
-  slingshot.group.position.set(
+  const slingshotModel = createSlingshot();
+  slingshotModel.group.position.set(
     config.slingshot.position[0],
     GROUND_Y + config.slingshot.position[1],
     config.slingshot.position[2],
   );
-  slingshot.group.rotation.y = config.slingshot.rotationY ?? 0;
-  group.add(slingshot.group);
+  slingshotModel.group.rotation.y = config.slingshot.rotationY ?? 0;
+  group.add(slingshotModel.group);
 
   const projectile = createCoconutModel(
     config.projectileRadius,
@@ -326,14 +329,15 @@ export function createLevel(config: LevelConfig = LEVEL_1_1): Level {
     materials.coconutSpot,
   );
   projectile.position
-    .copy(slingshot.pouchOffset)
-    .applyQuaternion(slingshot.group.quaternion)
-    .add(slingshot.group.position);
+    .copy(slingshotModel.launchAnchor)
+    .applyQuaternion(slingshotModel.group.quaternion)
+    .add(slingshotModel.group.position);
   group.add(projectile);
 
   return {
     group,
-    slingshot: slingshot.group,
+    slingshot: slingshotModel.group,
+    slingshotModel,
     target,
     projectile,
     pieces,
