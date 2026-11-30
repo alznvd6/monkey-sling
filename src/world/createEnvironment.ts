@@ -893,9 +893,8 @@ export function createEnvironment(): Environment {
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.035;
   sun.shadow.radius = 2.5;
-  // The M1 world is static, so the shadow map only needs one render.
-  // Dynamic bodies in M2 will re-enable updates when they move.
-  sun.shadow.autoUpdate = false;
+  // M2 dynamic bodies move every frame, so the shadow map re-renders with them.
+  sun.shadow.autoUpdate = true;
   sun.shadow.needsUpdate = true;
   sun.target.position.set(0, 0, 0);
   group.add(sun, sun.target);

@@ -1,11 +1,11 @@
 ﻿export type UpdateCallback = (delta: number, elapsed: number) => void;
 export type RenderCallback = (alpha: number) => void;
 
-/** Fixed simulation step. Rapier will use this once physics lands in M2. */
+/** Fixed simulation step shared by the loop and the Rapier world. */
 export const FIXED_TIMESTEP = 1 / 60;
 
-const MAX_FRAME_DELTA = 0.1;
-const MAX_STEPS_PER_FRAME = 8;
+export const MAX_FRAME_DELTA = 0.1;
+export const MAX_STEPS_PER_FRAME = 8;
 
 /**
  * Runs the frame loop with a fixed-step update and a variable-rate render.

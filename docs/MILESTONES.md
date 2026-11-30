@@ -40,10 +40,37 @@
 - Reference screenshots: `docs/screenshots/m1/`.
 - M1 uses procedural primitives only. No physics is simulated yet.
 
-## M2 - Physics foundation
-- [ ] Initialize Rapier 3D
-- [ ] Add ground, projectile, and test rigid bodies
-- [ ] Synchronize physics transforms to Three.js
+## M2 - Physics foundation (complete)
+- [x] Initialize Rapier 3D
+- [x] Add ground, projectile, and test rigid bodies
+- [x] Synchronize physics transforms to Three.js
+
+**Implemented**
+- Rapier 3D `0.21.0`, one lazily-initialised WASM module and one guarded `World` per page.
+  Gravity `(0, -9.81, 0)`, fixed `1/60 s` timestep, solver iterations `8`.
+- `core/GameLoop.ts` integrates physics inside its existing fixed-step update (accumulator,
+  bounded substeps, clamped frame delta); rendering stays variable-rate in a single loop.
+- `physics/PhysicsWorld.ts` owns the world, event queue, fixed ground cuboid (top at
+  `GROUND_Y = 1.4`) and collision dispatch; `physics/PhysicsConfig.ts` centralises gravity,
+  timestep, solver, ground and material values.
+- `physics/CollisionGroups.ts` defines packed membership/filter groups (ground, structure,
+  projectile; environment/monkey reserved). Decorative scenery has no physics.
+- `entities/DestructibleBlock.ts` builds per-piece cuboid bodies from the visual world
+  transform; the stone foundation and front step are fixed, the other 19 pieces dynamic.
+- `entities/Projectile.ts` builds a CCD ball coconut (radius `0.42`, mass ≈ `139.65 kg`).
+- `physics/PhysicsSync.ts` re-parents dynamic visuals under an identity physics root
+  (avoiding double-applied target yaw), copies Rapier poses each step, and supports reset
+  and unregister-on-dispose.
+- `physics/PhysicsDebug.ts` is a dev-only T/R test launcher; `window.__debug` is dev-only.
+
+**Verification** (`docs/M2_RESUME_REPORT.md`, `tmp/m2-verify-results.json`)
+- Structure stable ≥10 s (max displacement 0, all asleep), gravity/ground fall stops and
+  sleeps, projectile + CCD impacts register, top crate and plank are knocked off on impact,
+  zero sync drift, all four cameras settle on their presets, reset/stop/reload leak no
+  bodies, no console errors or exceptions.
+- Screenshots: `docs/screenshots/m2/`.
+- Deviations: monkey targets are M4 (none exist yet); the loaded pouch coconut is a static
+  visual until the M3 launch mechanic.
 
 ## M3 - Slingshot mechanics
 - [ ] Pointer drag input
