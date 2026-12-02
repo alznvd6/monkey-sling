@@ -48,6 +48,7 @@ export class CameraController {
   private mode: CameraMode = DEFAULT_CAMERA_MODE;
   private transition: CameraTransition | null = null;
   private aspect: number;
+  private interactionLocked = false;
 
   constructor(
     camera: THREE.PerspectiveCamera,
@@ -75,6 +76,20 @@ export class CameraController {
 
   getMode(): CameraMode {
     return this.mode;
+  }
+
+  /** True while a preset transition is animating the camera. */
+  isTransitioning(): boolean {
+    return this.transition !== null;
+  }
+
+  /**
+   * Suppresses orbit input (used while the player is drawing the slingshot) so
+   * a drag aimed at the projectile never rotates the camera.
+   */
+  lockInteraction(locked: boolean): void {
+    this.interactionLocked = locked;
+    this.controls.enabled = !locked && this.mode === 'orbit' && !this.transition;
   }
 
   /** Re-frames fixed compositions when the viewport aspect ratio changes. */
@@ -135,7 +150,7 @@ export class CameraController {
 
       if (progress >= 1) {
         this.transition = null;
-        if (this.mode === 'orbit') {
+        if (this.mode === 'orbit' && !this.interactionLocked) {
           this.controls.target.copy(this.target);
           this.controls.enabled = true;
           this.controls.update();
@@ -165,9 +180,9 @@ export class CameraController {
     this.camera.lookAt(this.target);
 
     this.controls.target.copy(this.target);
-    this.controls.enabled = mode === 'orbit';
+    this.controls.enabled = mode === 'orbit' && !this.interactionLocked;
 
-    if (mode === 'orbit') {
+    if (this.controls.enabled) {
       this.controls.update();
     }
   }

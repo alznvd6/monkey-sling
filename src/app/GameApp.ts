@@ -16,6 +16,9 @@ import { PhysicsTestLauncher } from '../physics/PhysicsDebug';
 import { PHYSICS_CONFIG } from '../physics/PhysicsConfig';
 import { DynamicProjectile } from '../entities/Projectile';
 import { createBlockBody } from '../entities/DestructibleBlock';
+import { LevelState } from '../gameplay/LevelState';
+import { TrajectoryPreview } from '../gameplay/TrajectoryPreview';
+import { SlingshotController } from '../gameplay/SlingshotController';
 
 interface TestShot {
   projectile: DynamicProjectile;
@@ -42,6 +45,7 @@ export class GameApp {
   private cameraSelector: CameraSelector | null = null;
   private physics: PhysicsWorld | null = null;
   private sync: PhysicsSync | null = null;
+  private slingshot: SlingshotController | null = null;
   private launcher: PhysicsTestLauncher | null = null;
   private unsubscribeCollisions: (() => void) | null = null;
   private readonly testShots: TestShot[] = [];
@@ -112,9 +116,15 @@ export class GameApp {
 
     const cameraSelector = new CameraSelector(
       ui,
-      (mode) => cameraController.setMode(mode),
+      (mode) => {
+        // Never leave a draw hanging across a camera change.
+        this.slingshot?.cancelAim();
+        cameraController.setMode(mode);
+      },
       DEFAULT_CAMERA_MODE,
     );
+
+    const levelState = new LevelState(LEVEL_1_1.maxShots);
 
     const loop = new GameLoop(
       (delta, elapsed) => {
@@ -124,6 +134,7 @@ export class GameApp {
         this.sync?.sync();
         environment.update(delta, elapsed);
         cameraController.update(delta);
+        this.slingshot?.update(delta);
       },
       () => renderer.render(scene, camera),
     );
@@ -177,6 +188,31 @@ export class GameApp {
 
     this.launchPoint = level.projectile.getWorldPosition(new THREE.Vector3());
 
+    const preview = new TrajectoryPreview({
+      gravity: new THREE.Vector3(
+        PHYSICS_CONFIG.gravity.x,
+        PHYSICS_CONFIG.gravity.y,
+        PHYSICS_CONFIG.gravity.z,
+      ),
+      stopY: GROUND_Y + LEVEL_1_1.projectileRadius,
+    });
+
+    this.slingshot = new SlingshotController({
+      camera,
+      domElement: renderer.domElement,
+      scene,
+      slingshot: level.slingshotModel,
+      loadedVisual: level.projectile,
+      rapier: physics.rapier,
+      world: physics.world,
+      sync,
+      preview,
+      levelState,
+      hud,
+      cameraController,
+      projectileRadius: LEVEL_1_1.projectileRadius,
+    });
+
     this.unsubscribeCollisions = physics.onCollision((event) => {
       const a = sync.getByCollider(event.colliderA)?.label ?? 'unknown';
       const b = sync.getByCollider(event.colliderB)?.label ?? 'unknown';
@@ -208,6 +244,8 @@ export class GameApp {
         presets: CAMERA_PRESETS,
         physics,
         sync,
+        slingshot: this.slingshot,
+        levelState,
         physicsConfig: PHYSICS_CONFIG,
         testShots: this.testShots,
         collisionLog: this.collisionLog,
@@ -230,6 +268,9 @@ export class GameApp {
       this.despawnTestShot(shot);
     }
     this.testShots.length = 0;
+
+    this.slingshot?.dispose();
+    this.slingshot = null;
 
     this.unsubscribeCollisions?.();
     this.unsubscribeCollisions = null;
@@ -312,6 +353,7 @@ export class GameApp {
       this.despawnTestShot(shot);
     }
     this.collisionLog.length = 0;
+    this.slingshot?.reset();
     this.sync?.reset();
   }
 

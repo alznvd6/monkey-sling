@@ -69,3 +69,62 @@ in narrow windows.
 | Isometric | ~48 degrees azimuth, ~33 degrees elevation, whole level visible |
 | Orbit | User-controlled rotation and zoom with clamped distance and polar angle, no pan |
 | POV | Eye 5.6 units behind the slingshot looking down the lane at the fort; fork in the foreground, target unobstructed |
+
+## Slingshot gameplay (M3)
+
+- `gameplay/LevelState.ts` holds ammunition and the interaction phase
+  (`ready → aiming → launched → reloading → ready | out-of-ammo`). It is pure state; the
+  controller drives transitions, and the HUD/controller read from it.
+- `gameplay/SlingshotController.ts` owns pointer input, draw constraints, launch, reload,
+  and cleanup.
+- `gameplay/TrajectoryPreview.ts` renders a dotted ballistic preview that samples the exact
+  launch velocity, so preview and shot cannot disagree.
+- `gameplay/SlingshotConfig.ts` centralises every draw/launch constant.
+- `entities/createSlingshot.ts` exposes measured anchors and `setPouch(local)`. The two bands
+  are reusable cylinder meshes re-oriented/scaled to the moving pouch each frame; no
+  geometry is rebuilt while dragging.
+
+### Anchors (slingshot-local, group at `(-13, GROUND_Y, 0)`)
+
+| Point | Local | World |
+|---|---|---|
+| Pouch cup rest | `(-1.18, 2.62, 0)` | `(-14.18, 4.02, 0)` |
+| Launch anchor (projectile centre) | `(-1.14, 2.86, 0)` | `(-14.14, 4.26, 0)` |
+| Fork tips | `(0, 3.154, ±1.095)` | `(-13, 4.554, ±1.095)` |
+
+### Input and camera-aware mapping
+
+Pointer input uses Pointer Events. A capture-phase `pointerdown` does a forgiving
+ray-vs-sphere pick on the loaded coconut (`radius + 0.45`); on a hit it captures the
+pointer and disables orbit input before `OrbitControls` sees the event. On release with a
+draw at or above `minDraw`, the shot fires; otherwise the pouch returns to rest.
+
+| Camera | Mapping |
+|---|---|
+| Side / Isometric / stable Orbit | Raycast the pointer onto the lane plane `z = 0`, delta-based from the grab point. Vertical ray parallelism (`|dir.z| < 0.28`) demotes Orbit to virtual. |
+| POV / degenerate Orbit | Virtual: vertical screen drag sets draw and a fixed ~10° launch pitch; horizontal drag sets small lateral yaw. Needed because the firing axis points into the screen. |
+
+### Draw constraint and launch
+
+- Raw offset is clamped: back distance `0..2.4`, vertical `-0.95..0.7`, lateral `±0.5`,
+  then capped to a `55°` pitch / `18°` yaw cone around `+X`, then to `maxDraw` magnitude.
+- `drawRatio = |offset| / maxDraw`; speed `= 10 + ratio · (40 − 10)` m/s.
+- Launch velocity is `normalize(rest − current) · speed`. The same vector feeds both the
+  preview and the `DynamicProjectile` (CCD ball), so predicted and real paths match.
+- Firing spends one shot and starts a `0.35 s` reload before the next coconut loads.
+
+### Edge cases handled
+
+- `pointercancel`, window `blur`, and tab hide abort the draw without spending a shot.
+- Switching camera modes cancels any active aim before the transition begins.
+- Resize during aim re-maps against the live camera/rect; orbit rotation is locked while
+  drawing and restored on release.
+- Out-of-ammo state rejects further grabs; `R` (dev) resets shots, launched bodies, and
+  the fort.
+
+### Tuning note (projectile mass)
+
+The projectile keeps the M2 gameplay mass (radius `0.42`, density `450` → ≈ `139.65 kg`).
+This is a stylised gameplay value chosen so a full-power draw reproduces the verified M2
+impact; it is not literal coconut mass. A full draw (40 m/s) matches the M2 test impulse and
+still topples the fort.

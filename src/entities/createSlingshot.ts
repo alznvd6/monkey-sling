@@ -2,8 +2,17 @@
 
 export interface SlingshotModel {
   group: THREE.Group;
-  /** Local-space point where a projectile rests in the pouch. */
-  pouchOffset: THREE.Vector3;
+  /** Local-space projectile centre at rest (the launch anchor). */
+  launchAnchor: THREE.Vector3;
+  /** Local-space pouch cup centre at rest. */
+  pouchRest: THREE.Vector3;
+  /** Local-space offset from the pouch cup to the projectile centre. */
+  projectileOffset: THREE.Vector3;
+  /** Local-space fork tips where the bands attach. */
+  leftTip: THREE.Vector3;
+  rightTip: THREE.Vector3;
+  /** Moves the pouch cup and stretches both bands to a slingshot-local point. */
+  setPouch(local: THREE.Vector3): void;
 }
 
 /** Builds the stylized wooden slingshot entirely from primitives. */
@@ -103,40 +112,45 @@ export function createSlingshot(): SlingshotModel {
   lashing.position.y = FORK_PIVOT_Y;
 
   const pouchPoint = new THREE.Vector3(-1.18, 2.62, 0);
+  const projectileOffset = new THREE.Vector3(0.04, 0.24, 0);
 
-  // Band endpoints follow the yawed tips; the pouch stays on the launch axis.
-  // The curves are built in slingshot space (behind the fork plane) so they
-  // meet the new tips and converge symmetrically on the pouch.
+  // Tips are expressed in slingshot-local space. Bands are reusable cylinder
+  // meshes stretched from these fixed anchors to the moving pouch each frame,
+  // so dragging never rebuilds geometry.
   const leftTipInSlingshot = forkToSlingshot(leftTip);
   const rightTipInSlingshot = forkToSlingshot(rightTip);
 
-  const bandCurve = (tip: THREE.Vector3): THREE.CatmullRomCurve3 => {
-    const side = Math.sign(tip.z) || 1;
-    return new THREE.CatmullRomCurve3([
-      tip,
-      new THREE.Vector3(-0.1, 3.0, side * 0.86),
-      new THREE.Vector3(-0.62, 2.78, side * 0.48),
-      pouchPoint.clone(),
-    ]);
-  };
-
-  add(
-    new THREE.Mesh(
-      new THREE.TubeGeometry(bandCurve(leftTipInSlingshot), 16, 0.055, 5, false),
-      band,
-    ),
-  );
-  add(
-    new THREE.Mesh(
-      new THREE.TubeGeometry(bandCurve(rightTipInSlingshot), 16, 0.055, 5, false),
-      band,
-    ),
-  );
+  const bandGeometry = new THREE.CylinderGeometry(0.055, 0.055, 1, 6, 1, true);
+  bandGeometry.translate(0, 0.5, 0);
+  const leftBand = add(new THREE.Mesh(bandGeometry, band));
+  const rightBand = add(new THREE.Mesh(bandGeometry, band));
 
   const pouch = add(new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), leather));
   pouch.position.copy(pouchPoint);
   pouch.scale.set(0.31, 0.23, 0.16);
   pouch.rotation.z = -0.24;
+
+  const bandAxis = new THREE.Vector3(0, 1, 0);
+  const bandDir = new THREE.Vector3();
+  const stretchBand = (mesh: THREE.Mesh, anchor: THREE.Vector3, target: THREE.Vector3): void => {
+    bandDir.subVectors(target, anchor);
+    const length = bandDir.length();
+    if (length < 1e-4) {
+      mesh.visible = false;
+      return;
+    }
+    mesh.visible = true;
+    mesh.position.copy(anchor);
+    mesh.quaternion.setFromUnitVectors(bandAxis, bandDir.multiplyScalar(1 / length));
+    mesh.scale.set(1, length, 1);
+  };
+
+  const setPouch = (local: THREE.Vector3): void => {
+    pouch.position.copy(local);
+    stretchBand(leftBand, leftTipInSlingshot, local);
+    stretchBand(rightBand, rightTipInSlingshot, local);
+  };
+  setPouch(pouchPoint);
 
   const pebbleGeometry = new THREE.DodecahedronGeometry(1, 0);
   const pebbles = [
@@ -156,6 +170,11 @@ export function createSlingshot(): SlingshotModel {
 
   return {
     group,
-    pouchOffset: pouchPoint.clone().add(new THREE.Vector3(0.04, 0.24, 0)),
+    launchAnchor: pouchPoint.clone().add(projectileOffset),
+    pouchRest: pouchPoint.clone(),
+    projectileOffset: projectileOffset.clone(),
+    leftTip: leftTipInSlingshot.clone(),
+    rightTip: rightTipInSlingshot.clone(),
+    setPouch,
   };
 }
