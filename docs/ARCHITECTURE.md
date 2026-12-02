@@ -71,7 +71,7 @@ in narrow windows.
 | Side | Perpendicular to the lane, both gameplay objects fully framed |
 | Isometric | ~48 degrees azimuth, ~33 degrees elevation, whole level visible |
 | Orbit | User-controlled rotation and zoom with clamped distance and polar angle, no pan |
-| POV | Eye 5.6 units behind the slingshot looking down the lane at the fort; fork in the foreground, target unobstructed |
+| POV | Eye 9 units behind the slingshot looking down the lane at the fort; fork in the foreground, target unobstructed, and the full downward draw stays inside the frame |
 
 ## Slingshot gameplay (M3)
 

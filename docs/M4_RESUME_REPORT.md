@@ -248,3 +248,61 @@ Screenshots: `docs/screenshots/m4/orientation/`
 `01–04` level 1-1 side/isometric/orbit/POV, `05–08` level 1-2,
 `09–12` level 1-3, `13` side aim preview, `14` POV aim preview.
 POV is the key check: all visible monkey faces now look back at the shooter.
+
+---
+
+# POV Camera Distance Adjustment
+
+**Status: COMPLETE.** Only the POV camera preset changed; world geometry,
+orientations, gameplay state, and the other three camera presets are untouched.
+
+## Measured problem (1280x720)
+
+The POV eye sat 6 units behind the slingshot at `(-19, 6.1, 0)`. The loaded
+coconut rested at screen `y = 570` with its lower edge at `y = 623`, leaving only
+~150 px below it. The POV virtual mapping needs 230 px of downward drag for a full
+draw, so a pointer inside the viewport could only reach **65.8% draw**. The pouch
+also moved toward and below the camera: at the viewport limit the coconut centre
+was at `y = 727` (entirely off-screen) and at true full draw `y = 883`.
+
+The pointer mapping itself was consistent; the camera was simply too close for
+the pull to stay in frame. Framing candidates from `x = -20.5` to `-22` were
+rendered and measured before choosing the minimum that solves it: `-20.5` still
+left the full-draw coconut partly outside the frame (bottom `748`), and `-21`
+fitted the viewport but put the coconut centre behind the HUD. **`x = -22`** (3
+units farther back) leaves both the drag and the projectile fully visible.
+
+## Change
+
+- `cameraPresets.ts` POV position: `[-19, 6.1, 0]` → **`[-22, 6.1, 0]`**. The eye
+  stays on the lane centreline (`z = 0`, `y = 6.1`), the look-at target
+  `(11, 5, 0)`, FOV 60°, and adaptive framing are unchanged. No input-mapping
+  values were altered.
+- Both fork arms remain in the foreground (tips at `x = 564.5 / 715.5`,
+  `y = 445.8` at rest), and the fort, gate, crates, and all monkeys remain
+  visible through the fork opening.
+
+| Metric | Before (`x = -19`) | After (`x = -22`) |
+|---|---|---|
+| Rest coconut centre / bottom (px) | 570 / 623 | 484 / 517 |
+| Full-draw coconut centre / bottom | 883 / 985 (off-screen) | 592 / 639 (on-screen) |
+| Viewport-limited pointer drag | 149 px → 65.8% draw | 230 px → 100% draw |
+| Full-draw drag endpoint | — | `y = 714` (< 720) |
+
+## Validation
+
+Headless Chrome (CDP) at 1280x720, real pointer input: **13/13 assertions pass,
+zero console errors.**
+
+- POV rest: preset is `(-22, 6.1, 0)`; coconut fully on screen.
+- Full downward drag: the 230 px gesture fits the viewport, reaches
+  `drawRatio = 1.0`, the POV power meter and trajectory preview appear, both
+  bands stretch to the pouch (`scale.y > 2.4`), and the coconut stays visible
+  (centre `y = 592`, bottom `639`).
+- Release: shot consumes ammo and launches; measured velocity 160 ms after
+  launch is `(39.24, 4.96, 0)` — down the +X lane with upward pitch (initial
+  ~40 m/s at 10° before gravity). The preview is driven by the same vector.
+- Side, Isometric, and Orbit presets still settle exactly at
+  `(0.5, 7.2, 34)`, `(27.6, 29.5, 29.6)`, and `(26, 16, 36)`.
+- `npm run build` passes (TypeScript + Vite; only the known chunk-size
+  advisory).
