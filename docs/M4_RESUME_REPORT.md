@@ -437,12 +437,22 @@ the fork or the projectile at rest.
 
 ## Known limitations
 
-- **POV rear-monkey occlusion.** All monkeys are authored on the firing
-  centreline, so the rearmost monkey in 1-1/1-2/1-3 sits directly behind the
-  top crate in the centred POV view. Fixing it would require moving a target
-  or a large lateral camera offset that would break the first-person fork
-  framing (explicitly disallowed). Side, Isometric, and Orbit show every
-  monkey.
+### User-Accepted Visual Limitation
+
+- **POV rear-monkey occlusion (accepted by the user, 2026-12-02).** In the
+  centred POV, the rearmost monkey in 1-1/1-2/1-3 is partially hidden behind
+  the top centre crate. The monkey is authored only ~0.35 m behind the crate,
+  so no practical first-person camera offset can expose it; moving a target
+  or crate is out of scope.
+- **This is not a passed check.** The Phase 2 "all monkeys visible in POV"
+  criterion remains unverified and is excluded from the verified-criteria list
+  by explicit user acceptance. It is not claimed as working.
+- Side, Isometric, and Orbit show all 12 monkeys across the three levels. In
+  POV the complete fort, loaded projectile, both fork arms, and the full draw
+  range remain visible.
+
+### Other notes
+
 - At maximum POV draw the coconut sits close to the power-meter band; both
   remain legible at 1280x720.
 - The full-power 1-1 shot can win while the last coconut is still in flight;
@@ -465,27 +475,34 @@ the fork or the projectile at rest.
 - Checkpoint commit on `m4-gameplay`: **`fix: finalize M4 gameplay orientation
   and POV`** (`36b2f6e`), containing only the updated M4 documentation and the
   new `docs/screenshots/m4/final/` set.
-- Status-correction docs commit follows it and records the open POV visibility
-  criterion.
+- Status-correction and user-acceptance docs commits follow it; together they
+  record the open POV criterion and the user's acceptance.
 - `.qoder/` left untracked and unstaged; no unrelated files staged.
 - History not rewritten; nothing pushed.
 
 ## Status
 
-**M4 — PARTIALLY COMPLETE.** All implementation, orientation, POV distance and
-drag, gameplay, scoring, progression, regression, visual, build, and
-documentation criteria are verified. One Phase 2 acceptance criterion is not
-met: the centred POV does not show every monkey.
+**M4 — FINALIZED; APPROVED BY THE USER (2026-12-02) WITH ONE ACCEPTED VISUAL
+LIMITATION.**
 
-- The rearmost monkey in 1-1/1-2/1-3 is authored on the firing centreline only
-  ~0.35 m behind the centre crate and below its top face. Revealing it needs a
-  camera translation on the order of 20+ m vertically or 60+ m laterally,
-  which would destroy the first-person POV and the fork framing. Moving the
-  target or the crate is explicitly forbidden.
-- The condition is therefore recorded as a structural level-layout
-  limitation. Side, Isometric, and Orbit show every monkey; the POV still
-  shows the complete fort, the loaded projectile, both fork arms, and the
-  full draw range.
+**Verified criteria (passed):**
+- Monkey and directional-crate facing, with world-space and body/visual yaw
+  agreement measured in all three levels.
+- Final POV camera distance and full draw range, including bands, pouch,
+  power meter, trajectory preview, and real Rapier launch.
+- Gameplay, scoring, at-most-once defeat, victory/defeat resolution,
+  progression, Retry/Next/Play Again, level load/reset/teardown, touch input,
+  and all four cameras.
+- 54/54 finalization assertions with zero console errors; `npm run build`
+  passes.
 
-Everything else is release-ready with no blocking defects. **M5 (Visual Polish
-& Asset Production) is next and has not been started.**
+**Accepted limitation (not a passed test):**
+- The "all monkeys visible in the centred POV" criterion did not pass: the
+  rearmost monkey is partially hidden behind the centre crate. The user
+  reviewed and accepted this visual limitation on 2026-12-02. It is not counted
+  as a verified criterion and is not claimed as working.
+- Side, Isometric, and Orbit show all monkeys; the POV retains the complete
+  fort, loaded projectile, both fork arms, and full draw range.
+
+No blocking defects remain. **M5 (Visual Polish & Asset Production) is next and
+has not been started.**
