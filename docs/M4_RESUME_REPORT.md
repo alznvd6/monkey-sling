@@ -462,16 +462,30 @@ the fork or the projectile at rest.
 
 ## Git checkpoint
 
-- Follow-up commit on `m4-gameplay`: **`fix: finalize M4 gameplay orientation
-  and POV`**, containing only the updated M4 documentation and the new
-  `docs/screenshots/m4/final/` set.
+- Checkpoint commit on `m4-gameplay`: **`fix: finalize M4 gameplay orientation
+  and POV`** (`36b2f6e`), containing only the updated M4 documentation and the
+  new `docs/screenshots/m4/final/` set.
+- Status-correction docs commit follows it and records the open POV visibility
+  criterion.
 - `.qoder/` left untracked and unstaged; no unrelated files staged.
 - History not rewritten; nothing pushed.
 
 ## Status
 
-**M4 — COMPLETE.** All implementation, gameplay, orientation, POV, regression,
-visual, build, and documentation acceptance criteria are verified. The only
-caveats are the documented level-layout limitation above and the final audio/
-asset polish items deferred by design. **M5 (Visual Polish & Asset Production)
-is next and has not been started.**
+**M4 — PARTIALLY COMPLETE.** All implementation, orientation, POV distance and
+drag, gameplay, scoring, progression, regression, visual, build, and
+documentation criteria are verified. One Phase 2 acceptance criterion is not
+met: the centred POV does not show every monkey.
+
+- The rearmost monkey in 1-1/1-2/1-3 is authored on the firing centreline only
+  ~0.35 m behind the centre crate and below its top face. Revealing it needs a
+  camera translation on the order of 20+ m vertically or 60+ m laterally,
+  which would destroy the first-person POV and the fork framing. Moving the
+  target or the crate is explicitly forbidden.
+- The condition is therefore recorded as a structural level-layout
+  limitation. Side, Isometric, and Orbit show every monkey; the POV still
+  shows the complete fort, the loaded projectile, both fork arms, and the
+  full draw range.
+
+Everything else is release-ready with no blocking defects. **M5 (Visual Polish
+& Asset Production) is next and has not been started.**

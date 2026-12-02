@@ -225,6 +225,7 @@ still topples the fort.
   unchanged.
 - Known limitation: because all monkeys are authored on the firing centreline, the rearmost
   monkey in 1-1/1-2/1-3 sits directly behind the top crate and is occluded in the centred
-  POV view. Fixing that would require moving a target (forbidden) or a large lateral camera
-  offset that would break the first-person fork framing. Side, Isometric, and Orbit views
-  show every monkey.
+  POV view. The monkey is only ~0.35 m behind the crate, so exposing it would need tens of
+  metres of camera translation (or moving a target/crate, which is forbidden) and would
+  break the first-person fork framing. This is the one unmet M4 POV visibility criterion;
+  Side, Isometric, and Orbit views show every monkey.

@@ -141,7 +141,7 @@
   same level, and the final level shows "All Levels Complete" with Play Again only.
 - `npm run build` passes (one chunk-size advisory only).
 
-**Finalization (2026-12-02) — COMPLETE**
+**Finalization (2026-12-02) — PARTIALLY COMPLETE**
 - Monkeys face the shooter in every placement: world forward `(-1, 0, 0)`, dot with the
   direction to the slingshot `1.0000`, visual/body yaw agreement `1.0000` (12/12 monkeys).
 - Directional crate fronts face `-X` (`dot 0.9759..0.9968`); symmetric blocks untouched.
@@ -153,8 +153,10 @@
 - Level 1-1/1-2/1-3 load, reset, and tear down without duplicate bodies or UI. Touch input
   and all four cameras work. `npm run build` passes.
 - Screenshots: `docs/screenshots/m4/final/` (`01–10` required, `11–12` monkey close-ups).
-- Known limitation: the rearmost monkey is occluded by the top crate in the centred POV
-  view; all monkeys are visible in Side/Isometric/Orbit.
+- Open criterion: the rearmost monkey is occluded by the top crate in the centred POV
+  view. The monkey is only ~0.35 m behind the crate, so no practical first-person camera
+  offset can expose it; moving a target/crate is disallowed. All monkeys are visible in
+  Side/Isometric/Orbit. Everything else in M4 is verified with no blocking defects.
 
 ## M5 - Visual Polish & Asset Production (next)
 - [ ] Final stylized models and materials
