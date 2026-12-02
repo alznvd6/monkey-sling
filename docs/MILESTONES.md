@@ -128,7 +128,9 @@
   left, Replay, and conditional Next Level; buttons guard against double activation.
 
 **Verification** (`docs/M4_RESUME_REPORT.md`, `docs/screenshots/m4/`)
-- Headless Chrome (CDP), 1280x720: 56 assertions pass, zero console errors.
+- Finalization run: 54/54 assertions pass, zero console errors, including world-space
+  facing, POV full-draw range, scoring, victory/defeat, progression, Retry, and touch input.
+- Headless Chrome (CDP), 1280x720: 56 assertions in the original M4 pass.
 - All three levels load with visible monkeys, correct counts, and reset state; a single
   ground collider and body counts match level contents, with no duplicates after Retry.
 - Real side-view drag shows preview + power, consumes a shot, sets `playing`, and moves the
@@ -139,7 +141,22 @@
   same level, and the final level shows "All Levels Complete" with Play Again only.
 - `npm run build` passes (one chunk-size advisory only).
 
-## M5 - Polish
+**Finalization (2026-12-02) — COMPLETE**
+- Monkeys face the shooter in every placement: world forward `(-1, 0, 0)`, dot with the
+  direction to the slingshot `1.0000`, visual/body yaw agreement `1.0000` (12/12 monkeys).
+- Directional crate fronts face `-X` (`dot 0.9759..0.9968`); symmetric blocks untouched.
+- POV eye finalized at `(-22, 6.1, 0)`; a 230 px drag reaches 100% draw and stays inside
+  1280x720. Bands, pouch, power meter, preview, and real launch verified.
+- One full-draw side shot moved 4 blocks by up to `6.09 m`, defeated all 3 monkeys, and
+  logged 29 monkey/structure contacts with zero projectile/monkey contacts — falling
+  blocks eliminate targets. Victory `4,000`, defeat `0`, final level `6,500`, Retry clean.
+- Level 1-1/1-2/1-3 load, reset, and tear down without duplicate bodies or UI. Touch input
+  and all four cameras work. `npm run build` passes.
+- Screenshots: `docs/screenshots/m4/final/` (`01–10` required, `11–12` monkey close-ups).
+- Known limitation: the rearmost monkey is occluded by the top crate in the centred POV
+  view; all monkeys are visible in Side/Isometric/Orbit.
+
+## M5 - Visual Polish & Asset Production (next)
 - [ ] Final stylized models and materials
 - [ ] Effects, audio, animations, and HUD polish
 - [ ] Performance and production-build checks

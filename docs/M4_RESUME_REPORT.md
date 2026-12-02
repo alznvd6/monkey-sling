@@ -306,3 +306,172 @@ zero console errors.**
   `(0.5, 7.2, 34)`, `(27.6, 29.5, 29.6)`, and `(26, 16, 36)`.
 - `npm run build` passes (TypeScript + Vite; only the known chunk-size
   advisory).
+
+---
+
+# M4 Finalization & Release Checkpoint (2026-12-02)
+
+## Audit summary
+
+- Repository: `monkey-sling`, branch `m4-gameplay` (base `master`).
+- M4 commits present before finalization: `986c8c5` (M4 gameplay/targets/
+  progression), `31ca2b8` (monkey & crate orientation), `4bebbe9` (POV camera
+  moved back for full draw range).
+- Working tree at audit start: only `.qoder/` untracked (workspace metadata),
+  no uncommitted source changes, no diff whitespace errors. No user work was
+  reset, discarded, or rewritten.
+- All M1–M3 authorities (`AGENTS.md`, `README.md`, `docs/ARCHITECTURE.md`,
+  `docs/MILESTONES.md`, `package.json`) were read before changes.
+- Result of the audit: orientation (`31ca2b8`) and POV distance (`4bebbe9`)
+  already satisfied the finalization requirements; no additional gameplay
+  code fixes were needed. This checkpoint therefore adds verification
+  evidence, screenshots, and documentation only.
+
+## Issue A — monkey and obstacle orientation
+
+Measured live from world matrices after every level loaded (not by applying or
+inspecting one Euler angle):
+
+| Check | Result |
+|---|---|
+| Monkey visual forward (`local +Z` through world quaternion) | `(-1, 0, 0)` for all 12 monkeys across 1-1/1-2/1-3 |
+| `dot(forward, normalize(slingshot − monkey))` | `1.0000` for all 12 |
+| Rapier body forward vs. visual forward | `bodyDot = 1.0000` for all 12 |
+| Upright and uniform scale | true for all 12 |
+| Directional crate front vs. incoming `−X` | min dot `0.9759` (1-1), `0.9950` (1-2), `0.9968` (1-3) |
+| Stone/wood blocks | symmetric, not re-oriented |
+
+- Positions, scale, and colliders were not changed; only the authored yaw
+  (visual + body) makes the decorated front face the slingshot.
+- The fort group keeps its `-PI/2` yaw, so authored level-local `+Z` maps to
+  world `-X`; there is no whole-level rotation.
+
+## Issue B — POV camera distance and drag range
+
+Final POV preset: eye `(-22, 6.1, 0)`, look-at `(11, 5, 0)`, FOV `60`
+(adaptive widening capped at `74`), i.e. 9 units behind the slingshot on the
+lane centreline.
+
+At 1280x720, with real CDP pointer input:
+
+| Metric | Measured |
+|---|---|
+| Loaded coconut centre / bottom | `y = 484` / on-screen |
+| Downward drag available | `230 px` (endpoint `y = 714` < `720`) |
+| `drawRatio` at drag end | `1.0` |
+| Full-draw coconut centre / bottom | `y = 592.1` / `639` |
+| Band lengths at full draw | `3.829 / 3.829` |
+| Pouch follow error | `0.000` |
+| Power meter + trajectory preview | both visible |
+| Launch velocity (measured) | `(39.29, 5.62, 0)` m/s — `+X` with upward pitch |
+
+The pointer mapping was validated as part of this and required no change:
+virtual mapping (vertical drag → draw/pitch, horizontal → lateral yaw) still
+produces a full-power draw inside the viewport. Side, Isometric, and Orbit
+presets remain exactly `(0.5, 7.2, 34)`, `(27.6, 29.5, 29.6)`, `(26, 16, 36)`.
+
+## Slingshot geometry verification
+
+| Check | Result |
+|---|---|
+| Fork arms | 2 cylinders, axes included angle `56.7°` (36.7° + intended 20°) |
+| Left/right symmetry about the lane | deviation `0` |
+| Pouch centred between tips | error `0` |
+| Projectile/fork clearance at rest | `1.188 m` |
+| Slingshot group yaw | `0` (firing down `+X`) |
+| Bands | attach to pouch, no rebuild during drag |
+
+No approved geometry was modified.
+
+## Gameplay validation
+
+Live headless-Chrome run at 1280x720 with real mouse and touch input:
+**54/54 assertions pass, zero console errors.**
+
+| Area | Verified result |
+|---|---|
+| Monkey hit/defeat | projectiles contact monkeys; defeat only on displacement; each monkey defeats at most once |
+| Falling blocks | a full-power shot moved 4 blocks up to `6.09 m`, defeated all 3 monkeys with 29 monkey/structure contacts and 0 projectile-monkey contacts (targets eliminated by collapsing blocks) |
+| Scoring | `defeated × 1000 + unusedShots × 250`; duplicate drop did not double-award; 1-1 victory `4,000`, 3 stars, 4 shots left |
+| Victory | requires all targets + settled physics (or documented `7 s` cap); overlay shows stars/score/targets/shots, Replay and Next Level |
+| Defeat | only after ammo exhaustion + settle; 1-2 defeat `0` score, `0/4` targets, 5 shots, Retry only |
+| Level transitions | Next → 1-2 keeps session best `4,000`; final 1-3 victory `6,500`, "All Levels Complete", Play Again |
+| Ammo/state reset | Retry and Play Again reset shots, bodies, score; no leaks |
+| Body counts | 1-1 `25`, 1-2 `22`, 1-3 `25` (ground + pieces + monkeys), plus only live projectiles |
+| Touch | touch draw and launch produce a real shot |
+| Settled end | shot-free final 1-3 ends with 0 active projectiles and quiet world |
+
+## M1–M3 regressions
+
+- Four camera modes settle at their exact presets; orbit controls only in
+  Orbit mode; transitions still cancel aiming.
+- Side-view mouse aim: power meter, trajectory preview, and real Rapier
+  launch unaffected.
+- Collisions, destruction, band stretching, pouch tracking, reload timing,
+  ammo consumption, and out-of-ammo rejection all still work.
+- `T`/`R` dev test keys remain dev-only and unchanged.
+
+## Visual evidence
+
+Twelve screenshots were captured from the running app and manually inspected:
+`docs/screenshots/m4/final/`
+
+| File | Content |
+|---|---|
+| `01-level-1-1-side.png` | 1-1 side view |
+| `02-level-1-1-pov.png` | 1-1 POV at rest |
+| `03-level-1-1-monkeys-facing.png` | 1-1 monkey facing / front detail |
+| `04-level-1-1-isometric.png` | 1-1 isometric overview |
+| `05-level-1-2-orientation.png` | 1-2 target orientation |
+| `06-level-1-3-orientation.png` | 1-3 target orientation |
+| `07-pov-max-draw.png` | POV at full draw (bands, pouch, power, preview) |
+| `08-projectile-impact.png` | successful projectile impact |
+| `09-victory.png` | victory overlay with stars |
+| `10-defeat.png` | defeat overlay |
+| `11-level-1-2-monkeys-facing.png` | 1-2 monkey facing |
+| `12-level-1-3-monkeys-facing.png` | 1-3 monkey facing |
+
+Inspected for facing, clipping, occlusion, UI overlap, and composition.
+No monkey, crate, or UI element renders backward, and no geometry intersects
+the fork or the projectile at rest.
+
+## Known limitations
+
+- **POV rear-monkey occlusion.** All monkeys are authored on the firing
+  centreline, so the rearmost monkey in 1-1/1-2/1-3 sits directly behind the
+  top crate in the centred POV view. Fixing it would require moving a target
+  or a large lateral camera offset that would break the first-person fork
+  framing (explicitly disallowed). Side, Isometric, and Orbit show every
+  monkey.
+- At maximum POV draw the coconut sits close to the power-meter band; both
+  remain legible at 1280x720.
+- The full-power 1-1 shot can win while the last coconut is still in flight;
+  victory then resolves through the documented `7 s` hard cap rather than
+  the quiet-world condition. This is intended behavior, and the stricter
+  settled condition is verified on a shot-free level end.
+
+## Build and runtime
+
+- `npm run build` (tsc + Vite): **passes**, 87 modules, built in 804 ms.
+  Only the pre-existing >500 kB chunk-size advisory (Rapier + asset payload);
+  no errors.
+- `npm run dev` served the app on port 5173 throughout validation with no
+  runtime console errors.
+- No duplicate frame loops, body leaks, duplicate target registration, stale
+  collision references, or broken level transitions were observed.
+
+## Git checkpoint
+
+- Follow-up commit on `m4-gameplay`: **`fix: finalize M4 gameplay orientation
+  and POV`**, containing only the updated M4 documentation and the new
+  `docs/screenshots/m4/final/` set.
+- `.qoder/` left untracked and unstaged; no unrelated files staged.
+- History not rewritten; nothing pushed.
+
+## Status
+
+**M4 — COMPLETE.** All implementation, gameplay, orientation, POV, regression,
+visual, build, and documentation acceptance criteria are verified. The only
+caveats are the documented level-layout limitation above and the final audio/
+asset polish items deferred by design. **M5 (Visual Polish & Asset Production)
+is next and has not been started.**

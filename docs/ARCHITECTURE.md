@@ -141,7 +141,9 @@ still topples the fort.
   procedural cartoon monkey; Rapier owns its transform like every other dynamic body.
 - Placement is data-driven: `LevelConfig.monkeys` lists `{ id, position, facing? }`.
   `GameApp` maps the authored point through the level target's world matrix so the feet land
-  on the platform top. `Monkey.ts` contains no level-specific coordinates.
+  on the platform top. `Monkey.ts` contains no level-specific coordinates. When level data
+  omits `facing`, `GameApp` derives it with `yawToward(feet, slingshotPosition)`; the
+  constructor applies that same yaw to the visual and the Rapier body.
 - States are explicit: `ACTIVE → HIT → FALLING → DEFEATED` (HIT may recover to ACTIVE).
   A projectile contact calls `markHit()` for feedback only; a light touch never eliminates.
 - Defeat requires displacement: the body centre falls `2.0 m` below spawn or moves `3.4 m`
@@ -192,3 +194,37 @@ still topples the fort.
   left, Replay, and (when another level exists) Next Level; defeat hides stars and offers
   Retry. One overlay exists for the whole session, so overlays never stack. Camera controls
   remain usable because the overlay only covers the canvas area it occupies.
+
+## Final M4 orientation and camera state
+
+### Facing convention
+
+- The fort group is yawed `-PI / 2`, so authored level-local `+Z` becomes world `-X`
+  (from the fort toward the slingshot). The projectile travels toward `+X`.
+- The monkey model's decorated front is local `+Z` (face, muzzle, nose, eyes, belly).
+  `yawToward()` turns that front to the slingshot, giving every monkey a world forward
+  `(-1, 0, 0)` and `dot(forward, normalize(slingshot - monkey)) = 1.0000` in all 12
+  monkey placements across 1-1/1-2/1-3. Rapier bodies are created with the same yaw, and
+  `PhysicsSync` mirrors them, so visual and physical facing stay identical.
+- Directional crates carry their X-brace front on local `+Z`; the target yaw puts it at
+  world `-X`. Measured `dot(crateForward, (-1, 0, 0))` ranges `0.9759..0.9968` across the
+  eight crates in the three levels. Stone and wood pieces are symmetric and are not
+  re-oriented.
+
+### POV camera and drag range (final)
+
+- POV eye `(-22, 6.1, 0)`, look-at `(11, 5, 0)`, FOV `60` with adaptive widening capped at
+  `74`. This is 9 units behind the slingshot, on the lane centreline, so the fork stays
+  symmetric around the aim.
+- At 1280x720 the loaded coconut rests at screen `y = 484`. A 230 px downward drag reaches
+  `drawRatio = 1.0` and ends at `y = 714` (viewport `720`); the full-draw coconut is at
+  `y = 592` with its lower edge at `639`. Both elastic bands stretch to `scale.y = 3.829`,
+  the pouch tracks the projectile exactly, and the power meter and trajectory preview are
+  visible. Release launches a real Rapier body at `~39.3 m/s` down `+X` with upward pitch.
+- Side `(0.5, 7.2, 34)`, Isometric `(27.6, 29.5, 29.6)`, and Orbit `(26, 16, 36)` are
+  unchanged.
+- Known limitation: because all monkeys are authored on the firing centreline, the rearmost
+  monkey in 1-1/1-2/1-3 sits directly behind the top crate and is occluded in the centred
+  POV view. Fixing that would require moving a target (forbidden) or a large lateral camera
+  offset that would break the first-person fork framing. Side, Isometric, and Orbit views
+  show every monkey.
