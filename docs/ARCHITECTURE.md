@@ -20,8 +20,11 @@
   world quiet, and re-parent visuals for safe disposal.
 - `physics/PhysicsDebug.ts`: dev-only T/R test launcher (not shipped).
 - `world/createEnvironment.ts`: build reusable island/environment elements.
-- `world/createLevel.ts`: construct a level from a `LevelConfig` (pieces, monkeys, scoring).
-- `world/levels.ts`: the data-driven level catalogue (1-1, 1-2, 1-3).
+- `world/createLevel.ts`: construct a level from a `LevelConfig` (pieces, monkeys, scoring),
+  compute world bounds, and apply the target pivot/yaw transform.
+- `world/levelParts.ts`: reusable world-space builders for plinths, gates, towers,
+  crate stacks, walls, bridges, loose blocks, and monkey placement.
+- `world/levels.ts`: the data-driven level catalogue (1-1 … 1-5).
 - `entities/`: reusable slingshot, projectile, block, and monkey entities.
 - `gameplay/`: slingshot input/launch, trajectory preview, level state, target tracking,
   scoring, and outcome session.
@@ -64,7 +67,8 @@ One `PerspectiveCamera` serves all four modes. `CameraController` interpolates p
 look-at target, and FOV over 0.9 s with cubic easing, and only enables `OrbitControls`
 while orbit is active. Fixed compositions use `adaptive` FOV: below 16:9 the vertical
 FOV widens (capped at 74 degrees) so the slingshot and fort keep their horizontal framing
-in narrow windows.
+in narrow windows. Since M5, Side, Isometric, and Orbit also adapt their look-at centre
+and distance to the current level's world bounds (POV stays fixed).
 
 | Mode | Composition |
 |---|---|
@@ -175,9 +179,9 @@ still topples the fort.
 
 ### Level catalogue, loading, and teardown
 
-- `world/levels.ts` defines three data-driven levels (1-1 intro, 1-2 intermediate,
-  1-3 advanced) with different structures, monkey counts (`3/4/5`), ammo (`5/5/6`), and
-  star thresholds.
+- `world/levels.ts` defines five data-driven levels built through `world/levelParts.ts`
+  (see the M5 catalogue below), each with its own structures, monkey placement,
+  `playableArea`, ammo, and star thresholds.
 - `GameApp.loadLevel(index)` builds the level group, block bodies, monkeys, and gameplay
   systems, resets the camera to the side view, and refreshes the HUD.
 - `GameApp.teardownLevel()` disposes the session and slingshot (including launched
@@ -195,6 +199,55 @@ still topples the fort.
   Retry. One overlay exists for the whole session, so overlays never stack. Camera controls
   remain usable because the overlay only covers the canvas area it occupies.
 
+## Level expansion and bounds (M5)
+
+### Authoring model
+
+Levels are authored in world coordinates and converted once through the target
+pivot `(11, 0)` and yaw `-PI/2` inside `world/levelParts.ts`. `x` is the firing
+direction, `y` is metres above the `GROUND_Y = 1.4` plateau, and `z` is depth.
+Builders return ordinary `LevelPiece` data, so `createLevel`, `DestructibleBlock`,
+and `PhysicsSync` keep their M2 contracts.
+
+Reusable builders: `plinth` (fixed base), `stoneGate` (tapered pillars, wood
+crossbeam, planks), `woodTower` (stacked body with an overhanging platform),
+`crateStack`, `crate`, `wall`, `bridge` (plank on equal-height supports),
+`block` (single material cuboid), and `monkeyAt` (target on a measured top).
+
+### Final catalogue
+
+| Level | Shots | Monkeys | Pieces | Base bodies/colliders | Structure summary |
+|---|---|---|---|---|---|
+| 1-1 Expanded Beginner | 5 | 3 | 21 | 25 | Central stone gate + crate, left crate stack, right wooden outpost |
+| 1-2 Multi-Structure | 5 | 4 | 27 | 32 | Central gate, left tower pair joined by a bridge, right tower, wall |
+| 1-3 Mixed Materials | 6 | 5 | 25 | 31 | Taller gate + crate, side towers, protective wall, crate chain |
+| 1-4 Split Structures | 6 | 5 | 29 | 35 | Left 3-segment tower pair + bridge, right gate, central crate outpost |
+| 1-5 Large-Scale Challenge | 8 | 6 | 45 | 52 | West tower pair + bridge, central keep + crate, east tower, rear gate |
+
+The five levels hold 23 monkeys in total. Dynamic bodies are never frozen to
+pass stability; all structures rest on plinths or exact platform tops and fall
+asleep after settling.
+
+### Bounds and cameras
+
+`createLevel` computes `level.bounds` from piece AABBs, the slingshot, monkey
+headroom, and the optional `playableArea` corners, then expands by `0.4`.
+`GameApp.loadLevel()` calls `cameraController.setLevelBounds(level.bounds)`.
+Side, Isometric, and Orbit derive their centre and distance from those bounds;
+Orbit keeps its user rotation/zoom and enables `OrbitControls` only in orbit
+mode. POV keeps the fixed `(-22, 6.1, 0)` eye, FOV 60, and virtual drag mapping,
+so camera framing still cannot affect physics or gameplay.
+
+### Verification
+
+Five levels were cleared with real pointer drags and real Rapier projectiles
+(3/3/3/4/6 shots, 3 stars each). The untouched 10 s smoke run reports zero AABB
+overlaps, exact body/collider counts, all bodies asleep, and ≤0.025 m settling
+drift. Replay, Next Level, mid-flight reset, defeat, and final Play Again were
+verified with no duplicate bodies or scene groups. Details, screenshots, and
+performance data are in `docs/M5_RESUME_REPORT.md` and
+`docs/M5_LEVEL_DESIGN_PLAN.md`.
+
 ## Final M4 orientation and camera state
 
 ### Facing convention
@@ -208,8 +261,9 @@ still topples the fort.
   `PhysicsSync` mirrors them, so visual and physical facing stay identical.
 - Directional crates carry their X-brace front on local `+Z`; the target yaw puts it at
   world `-X`. Measured `dot(crateForward, (-1, 0, 0))` ranges `0.9759..0.9968` across the
-  eight crates in the three levels. Stone and wood pieces are symmetric and are not
-  re-oriented.
+  eight crates in the three M4 levels. Stone and wood pieces are symmetric and are not
+  re-oriented. The eleven monkeys added in M5 use the same `yawToward()` path, so visual
+  and body facing stay identical without level-specific code.
 
 ### POV camera and drag range (final)
 

@@ -62,6 +62,13 @@ export interface LevelScoring {
   stars: LevelStarThresholds;
 }
 
+export interface PlayableArea {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
 export interface LevelConfig {
   id: string;
   name: string;
@@ -75,6 +82,8 @@ export interface LevelConfig {
     pivot: readonly [number, number];
     rotationY?: number;
   };
+  /** World-space extents used for framing and documented level dimensions. */
+  playableArea?: PlayableArea;
   projectileRadius: number;
   pieces: readonly LevelPiece[];
   monkeys: readonly MonkeyPlacement[];
@@ -92,6 +101,8 @@ export interface Level {
   projectile: THREE.Object3D;
   /** Every structural piece with its authored physics role. */
   pieces: LevelPieceInstance[];
+  /** World bounds of the structures, targets, and slingshot for camera framing. */
+  bounds: THREE.Box3;
   dispose(): void;
 }
 
@@ -311,6 +322,39 @@ export function createLevel(config: LevelConfig): Level {
     .add(slingshotModel.group.position);
   group.add(projectile);
 
+  group.updateMatrixWorld(true);
+  const bounds = new THREE.Box3();
+  for (const piece of pieces) {
+    bounds.expandByObject(piece.object, true);
+  }
+  bounds.expandByObject(slingshotModel.group, true);
+
+  const feet = new THREE.Vector3();
+  const headroom = new THREE.Vector3(0, 1.6, 0);
+  for (const placement of config.monkeys) {
+    feet.set(
+      placement.position[0] - targetX,
+      placement.position[1],
+      placement.position[2] - targetZ,
+    );
+    target.localToWorld(feet);
+    bounds.expandByPoint(feet);
+    bounds.expandByPoint(feet.clone().add(headroom));
+  }
+
+  if (config.playableArea) {
+    const area = config.playableArea;
+    for (const [x, z] of [
+      [area.minX, area.minZ],
+      [area.minX, area.maxZ],
+      [area.maxX, area.minZ],
+      [area.maxX, area.maxZ],
+    ]) {
+      bounds.expandByPoint(new THREE.Vector3(x, GROUND_Y, z));
+    }
+  }
+  bounds.expandByScalar(0.4);
+
   return {
     group,
     config,
@@ -319,6 +363,7 @@ export function createLevel(config: LevelConfig): Level {
     target,
     projectile,
     pieces,
+    bounds,
     dispose(): void {
       disposeObject3D(group);
       group.clear();
