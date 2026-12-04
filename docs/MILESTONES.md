@@ -101,12 +101,68 @@
 - `R` resets shots, launched projectiles, and fort; `T` test launcher still works. No console
   errors or exceptions. `npm run build` passes.
 
-## M4 - Gameplay
-- [ ] Destructible wooden and stone blocks
-- [ ] Monkey targets
-- [ ] Shots, scoring, win/loss, and restart flow
+## M4 - Gameplay (complete)
+- [x] Destructible wooden and stone blocks
+- [x] Monkey targets
+- [x] Shots, scoring, win/loss, and restart flow
 
-## M5 - Polish
+**Implemented**
+- `entities/Monkey.ts`: data-driven capsule targets on the `MONKEY` collision layer with
+  explicit `ACTIVE/HIT/FALLING/DEFEATED` states. Elimination requires falling `2 m` below
+  spawn or `3.4 m` of horizontal displacement; contact alone only shows a hit reaction.
+  Defeat is reported exactly once and greys the model.
+- `gameplay/TargetManager.ts`: stable target ids, active/defeated counts, at-most-once
+  defeat events; independent of rendering and UI.
+- `gameplay/Scoring.ts`: documented formula
+  `defeated × pointsPerMonkey + unusedShots × unusedShotBonus` (bonus on victory only),
+  once-per-monkey awards, finalise-once bonus, and per-level star thresholds.
+- `gameplay/GameSession.ts` + `LevelState` status: `loading/ready/playing/resolving/
+  victory/defeat`. Aiming is refused when finished; victory and defeat wait for the last
+  projectile and collapsing structure to settle (7 s hard cap).
+- `world/levels.ts` + `createLevel(config)`: three data-driven levels (`1-1`, `1-2`, `1-3`)
+  with 3/4/5 monkeys, 5/5/6 shots, and authored star thresholds.
+- `GameApp`: per-level build/teardown (blocks, monkeys, session, slingshot), camera reset to
+  side, session-best preservation, Next/Retry progression, dev-only debug helpers.
+- `ui/HUD.ts`: level, shots used/max, targets defeated/total, score, power meter.
+- `ui/ResultOverlay.ts` + CSS: single victory/defeat card with stars, score, targets, shots
+  left, Replay, and conditional Next Level; buttons guard against double activation.
+
+**Verification** (`docs/M4_RESUME_REPORT.md`, `docs/screenshots/m4/`)
+- Finalization run: 54/54 assertions pass, zero console errors, including world-space
+  facing, POV full-draw range, scoring, victory/defeat, progression, Retry, and touch input.
+- Headless Chrome (CDP), 1280x720: 56 assertions in the original M4 pass.
+- All three levels load with visible monkeys, correct counts, and reset state; a single
+  ground collider and body counts match level contents, with no duplicates after Retry.
+- Real side-view drag shows preview + power, consumes a shot, sets `playing`, and moves the
+  fort. POV vs. side mapping still works; camera switch mid-aim cancels without spending ammo.
+- Scoring: defeat awards once (duplicate drop leaves score unchanged); victory score equals
+  `monkeys × 1000 + unusedShots × 250`; stars match thresholds; defeat has no bonus/stars.
+- Progression: Next advances to 1-2, ammo exhaustion resolves to defeat, Retry reloads the
+  same level, and the final level shows "All Levels Complete" with Play Again only.
+- `npm run build` passes (one chunk-size advisory only).
+
+**Finalization (2026-12-02) — USER-APPROVED WITH ACCEPTED VISUAL LIMITATION**
+- **M4 is approved by the user on 2026-12-02 with the documented POV exception below.**
+- Monkeys face the shooter in every placement: world forward `(-1, 0, 0)`, dot with the
+  direction to the slingshot `1.0000`, visual/body yaw agreement `1.0000` (12/12 monkeys).
+- Directional crate fronts face `-X` (`dot 0.9759..0.9968`); symmetric blocks untouched.
+- POV eye finalized at `(-22, 6.1, 0)`; a 230 px drag reaches 100% draw and stays inside
+  1280x720. Bands, pouch, power meter, preview, and real launch verified.
+- One full-draw side shot moved 4 blocks by up to `6.09 m`, defeated all 3 monkeys, and
+  logged 29 monkey/structure contacts with zero projectile/monkey contacts — falling
+  blocks eliminate targets. Victory `4,000`, defeat `0`, final level `6,500`, Retry clean.
+- Level 1-1/1-2/1-3 load, reset, and tear down without duplicate bodies or UI. Touch input
+  and all four cameras work. `npm run build` passes.
+- Screenshots: `docs/screenshots/m4/final/` (`01–10` required, `11–12` monkey close-ups).
+- **User-Accepted Visual Limitation (not a passed check):** the rearmost monkey is
+  partially hidden behind the centre crate in the centred POV. The "all monkeys visible
+  in POV" criterion did not pass and is not claimed as verified; the user explicitly
+  accepted this exception. The monkey is only ~0.35 m behind the crate, so no practical
+  first-person camera offset can expose it, and moving a target/crate is out of scope.
+  All monkeys are visible in Side/Isometric/Orbit. All other M4 criteria pass with no
+  blocking defects; M5 is next.
+
+## M5 - Visual Polish & Asset Production (next)
 - [ ] Final stylized models and materials
 - [ ] Effects, audio, animations, and HUD polish
 - [ ] Performance and production-build checks

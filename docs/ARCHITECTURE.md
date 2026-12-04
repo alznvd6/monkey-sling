@@ -15,14 +15,17 @@
 - `physics/PhysicsConfig.ts`: central gravity, timestep, solver, ground and material
   tuning (re-uses the game loop's timestep constants).
 - `physics/CollisionGroups.ts`: packed Rapier interaction groups for ground, structure,
-  projectile, and reserved environment/monkey layers.
-- `physics/PhysicsSync.ts`: synchronize Three.js objects with Rapier rigid bodies.
+  projectile, and monkey layers (environment reserved).
+- `physics/PhysicsSync.ts`: synchronize Three.js objects with Rapier rigid bodies, report
+  world quiet, and re-parent visuals for safe disposal.
 - `physics/PhysicsDebug.ts`: dev-only T/R test launcher (not shipped).
 - `world/createEnvironment.ts`: build reusable island/environment elements.
-- `world/createLevel.ts`: construct a level from data.
-- `entities/`: create reusable slingshot, projectile, block, and monkey entities.
-- `gameplay/`: implement input-to-launch behavior, trajectory preview, and level state.
-- `ui/`: implement HUD and camera selection controls.
+- `world/createLevel.ts`: construct a level from a `LevelConfig` (pieces, monkeys, scoring).
+- `world/levels.ts`: the data-driven level catalogue (1-1, 1-2, 1-3).
+- `entities/`: reusable slingshot, projectile, block, and monkey entities.
+- `gameplay/`: slingshot input/launch, trajectory preview, level state, target tracking,
+  scoring, and outcome session.
+- `ui/`: HUD, camera selector, and the victory/defeat result overlay.
 
 ## Important design constraints
 
@@ -68,7 +71,7 @@ in narrow windows.
 | Side | Perpendicular to the lane, both gameplay objects fully framed |
 | Isometric | ~48 degrees azimuth, ~33 degrees elevation, whole level visible |
 | Orbit | User-controlled rotation and zoom with clamped distance and polar angle, no pan |
-| POV | Eye 5.6 units behind the slingshot looking down the lane at the fort; fork in the foreground, target unobstructed |
+| POV | Eye 9 units behind the slingshot looking down the lane at the fort; fork in the foreground, target unobstructed, and the full downward draw stays inside the frame |
 
 ## Slingshot gameplay (M3)
 
@@ -128,3 +131,101 @@ The projectile keeps the M2 gameplay mass (radius `0.42`, density `450` → ≈ 
 This is a stylised gameplay value chosen so a full-power draw reproduces the verified M2
 impact; it is not literal coconut mass. A full draw (40 m/s) matches the M2 test impulse and
 still topples the fort.
+
+## Gameplay, targets, and progression (M4)
+
+### Monkey targets
+
+- `entities/Monkey.ts` creates a stylised capsule body on the `MONKEY` collision layer
+  (collides with ground, structure, projectiles, and other monkeys). Its visual is a
+  procedural cartoon monkey; Rapier owns its transform like every other dynamic body.
+- Placement is data-driven: `LevelConfig.monkeys` lists `{ id, position, facing? }`.
+  `GameApp` maps the authored point through the level target's world matrix so the feet land
+  on the platform top. `Monkey.ts` contains no level-specific coordinates. When level data
+  omits `facing`, `GameApp` derives it with `yawToward(feet, slingshotPosition)`; the
+  constructor applies that same yaw to the visual and the Rapier body.
+- States are explicit: `ACTIVE → HIT → FALLING → DEFEATED` (HIT may recover to ACTIVE).
+  A projectile contact calls `markHit()` for feedback only; a light touch never eliminates.
+- Defeat requires displacement: the body centre falls `2.0 m` below spawn or moves `3.4 m`
+  horizontally. `Monkey.update()` returns `true` exactly once per monkey, on the transition
+  to `DEFEATED`, and applies a grey "knocked out" material.
+
+### Objective tracking and scoring
+
+- `gameplay/TargetManager.ts` owns the level's monkeys, counts defeated/remaining, and
+  emits at-most-once defeat events keyed by the stable level id. It never reads visual names.
+- `gameplay/Scoring.ts` documents and implements:
+  `score = defeatedMonkeys × pointsPerMonkey + unusedShots × unusedShotBonus` (bonus on
+  victory only). `ScoreKeeper` awards each monkey id once and finalises the bonus once.
+- Stars come from per-level score thresholds (`LevelConfig.scoring.stars`), so the rating
+  reflects efficiency with ammunition, not merely winning. Thresholds are authored so the
+  maximum score (all monkeys + all shots unused) grants three stars.
+
+### Level status and outcome
+
+- `gameplay/LevelState.ts` keeps the M3 interaction phase and adds a level status:
+  `loading → ready → playing → resolving → victory | defeat`. `canAim` requires a playable
+  status and available ammo, so aiming is refused after the level is over.
+- `gameplay/GameSession.ts` polls targets each fixed step and decides the outcome. Victory
+  waits for all projectiles to stop being active and for the world to be quiet (with a hard
+  `7 s` cap). Defeat is only considered after ammo is exhausted and waits for the same
+  settled condition. Neither can fire while the structure is still collapsing.
+- Restart/reload constructs a fresh `LevelState`, `TargetManager`, `ScoreKeeper`, and
+  `GameSession`; per-level score is reset while the session best score is retained.
+
+### Level catalogue, loading, and teardown
+
+- `world/levels.ts` defines three data-driven levels (1-1 intro, 1-2 intermediate,
+  1-3 advanced) with different structures, monkey counts (`3/4/5`), ammo (`5/5/6`), and
+  star thresholds.
+- `GameApp.loadLevel(index)` builds the level group, block bodies, monkeys, and gameplay
+  systems, resets the camera to the side view, and refreshes the HUD.
+- `GameApp.teardownLevel()` disposes the session and slingshot (including launched
+  projectiles and the trajectory preview), re-parents synced visuals under the old level
+  group, unregisters every level entity from `PhysicsSync`, removes every level body from
+  the Rapier world, then disposes the level group. The environment, ground collider, and
+  UI survive, so repeated loads do not duplicate or leak bodies. Button handlers are
+  disabled while a transition is pending, so Next/Retry cannot reload twice.
+
+### UI
+
+- `ui/HUD.ts` shows level, shots used/max, defeated/total targets, score, and the draw meter.
+- `ui/ResultOverlay.ts` is a single reusable card: victory shows stars, score, targets, shots
+  left, Replay, and (when another level exists) Next Level; defeat hides stars and offers
+  Retry. One overlay exists for the whole session, so overlays never stack. Camera controls
+  remain usable because the overlay only covers the canvas area it occupies.
+
+## Final M4 orientation and camera state
+
+### Facing convention
+
+- The fort group is yawed `-PI / 2`, so authored level-local `+Z` becomes world `-X`
+  (from the fort toward the slingshot). The projectile travels toward `+X`.
+- The monkey model's decorated front is local `+Z` (face, muzzle, nose, eyes, belly).
+  `yawToward()` turns that front to the slingshot, giving every monkey a world forward
+  `(-1, 0, 0)` and `dot(forward, normalize(slingshot - monkey)) = 1.0000` in all 12
+  monkey placements across 1-1/1-2/1-3. Rapier bodies are created with the same yaw, and
+  `PhysicsSync` mirrors them, so visual and physical facing stay identical.
+- Directional crates carry their X-brace front on local `+Z`; the target yaw puts it at
+  world `-X`. Measured `dot(crateForward, (-1, 0, 0))` ranges `0.9759..0.9968` across the
+  eight crates in the three levels. Stone and wood pieces are symmetric and are not
+  re-oriented.
+
+### POV camera and drag range (final)
+
+- POV eye `(-22, 6.1, 0)`, look-at `(11, 5, 0)`, FOV `60` with adaptive widening capped at
+  `74`. This is 9 units behind the slingshot, on the lane centreline, so the fork stays
+  symmetric around the aim.
+- At 1280x720 the loaded coconut rests at screen `y = 484`. A 230 px downward drag reaches
+  `drawRatio = 1.0` and ends at `y = 714` (viewport `720`); the full-draw coconut is at
+  `y = 592` with its lower edge at `639`. Both elastic bands stretch to `scale.y = 3.829`,
+  the pouch tracks the projectile exactly, and the power meter and trajectory preview are
+  visible. Release launches a real Rapier body at `~39.3 m/s` down `+X` with upward pitch.
+- Side `(0.5, 7.2, 34)`, Isometric `(27.6, 29.5, 29.6)`, and Orbit `(26, 16, 36)` are
+  unchanged.
+- Known limitation: because all monkeys are authored on the firing centreline, the rearmost
+  monkey in 1-1/1-2/1-3 sits directly behind the top crate and is occluded in the centred
+  POV view. The monkey is only ~0.35 m behind the crate, so exposing it would need tens of
+  metres of camera translation (or moving a target/crate, which is forbidden) and would
+  break the first-person fork framing. This is the one unmet M4 POV visibility criterion;
+  Side, Isometric, and Orbit views show every monkey.

@@ -25,11 +25,14 @@ export interface SlingshotControllerOptions {
   hud: HUD;
   cameraController: CameraController;
   projectileRadius: number;
+  /** Notifies the session after a shot is spent (drives level status). */
+  onShotFired?: () => void;
 }
 
 interface LaunchedShot {
   projectile: DynamicProjectile;
   entity: PhysicsEntity;
+  age: number;
 }
 
 /**
@@ -51,6 +54,7 @@ export class SlingshotController {
   private readonly hud: HUD;
   private readonly cameraController: CameraController;
   private readonly projectileRadius: number;
+  private readonly onShotFired: (() => void) | undefined;
 
   private readonly restWorld = new THREE.Vector3();
   private readonly projectileWorld = new THREE.Vector3();
@@ -92,6 +96,7 @@ export class SlingshotController {
     this.hud = options.hud;
     this.cameraController = options.cameraController;
     this.projectileRadius = options.projectileRadius;
+    this.onShotFired = options.onShotFired;
 
     this.projectileOffsetLocal.copy(options.slingshot.projectileOffset);
     options.slingshot.group.updateWorldMatrix(true, false);
@@ -124,18 +129,45 @@ export class SlingshotController {
   get debugInfo(): Record<string, unknown> {
     return {
       state: this.levelState.state,
+      status: this.levelState.status,
       aiming: this.aiming,
       drawRatio: this.drawRatioValue,
       shotsUsed: this.levelState.shotsUsed,
       remaining: this.levelState.remaining,
       launched: this.launched.length,
+      activeProjectiles: this.activeProjectileCount,
       useVirtual: this.useVirtual,
     };
   }
 
-  /** Advances reload timing. Call once per frame after physics. */
+  /** Number of launched coconuts still in the physics world. */
+  get launchedCount(): number {
+    return this.launched.length;
+  }
+
+  /** Launched coconuts that are still moving fast enough to affect gameplay. */
+  get activeProjectileCount(): number {
+    let count = 0;
+    for (const shot of this.launched) {
+      if (this.projectileIsActive(shot)) {
+        count += 1;
+      }
+    }
+    return count;
+  }
+
+  hasActiveProjectiles(): boolean {
+    return this.activeProjectileCount > 0;
+  }
+
+  /** Advances reload timing and culls projectiles that have fallen away. */
   update(delta: number): void {
-    if (this.disposed || this.levelState.state !== 'reloading') {
+    if (this.disposed) {
+      return;
+    }
+    this.updateProjectiles(delta);
+
+    if (this.levelState.state !== 'reloading') {
       return;
     }
     this.reloadTimer -= delta;
@@ -163,13 +195,10 @@ export class SlingshotController {
   /** Clears every launched projectile and returns the slingshot to rest. */
   reset(): void {
     this.cancelAim();
-    for (const shot of this.launched) {
-      shot.projectile.dispose(this.world);
-      this.sync.unregister(shot.entity);
-    }
-    this.launched.length = 0;
+    this.clearLaunched();
 
     this.levelState.reset();
+    this.levelState.setStatus('loading');
     this.reloadTimer = 0;
     this.offset.set(0, 0, 0);
     this.projectileWorld.copy(this.restWorld);
@@ -199,12 +228,41 @@ export class SlingshotController {
     this.loadedVisual.scale.setScalar(1);
     this.hud.setPower(null);
 
+    this.clearLaunched();
+    this.preview.dispose();
+  }
+
+  private updateProjectiles(delta: number): void {
+    for (let i = this.launched.length - 1; i >= 0; i -= 1) {
+      const shot = this.launched[i];
+      shot.age += delta;
+      const t = shot.projectile.body.translation();
+      if (t.y < -12 || shot.age > 20) {
+        shot.projectile.dispose(this.world);
+        this.sync.unregister(shot.entity);
+        this.launched.splice(i, 1);
+      }
+    }
+  }
+
+  private projectileIsActive(shot: LaunchedShot): boolean {
+    const body = shot.projectile.body;
+    if (body.isSleeping()) {
+      return false;
+    }
+    const v = body.linvel();
+    const w = body.angvel();
+    const linear = Math.hypot(v.x, v.y, v.z);
+    const angular = Math.hypot(w.x, w.y, w.z);
+    return linear > 0.35 || angular > 0.9;
+  }
+
+  private clearLaunched(): void {
     for (const shot of this.launched) {
       shot.projectile.dispose(this.world);
       this.sync.unregister(shot.entity);
     }
     this.launched.length = 0;
-    this.preview.dispose();
   }
 
   private handlePointerDown = (event: PointerEvent): void => {
@@ -318,9 +376,12 @@ export class SlingshotController {
     this.loadedVisual.scale.setScalar(1);
 
     const draw = this.offset.length();
+    const playable =
+      this.levelState.status === 'ready' || this.levelState.status === 'playing';
     const mayFire =
       fire &&
       this.haveMovement &&
+      playable &&
       this.levelState.state === 'aiming' &&
       this.levelState.hasAmmo &&
       draw >= SLINGSHOT_TUNING.minDraw;
@@ -355,7 +416,7 @@ export class SlingshotController {
       attachObject: true,
     });
     this.sync.sync();
-    this.launched.push({ projectile, entity });
+    this.launched.push({ projectile, entity, age: 0 });
 
     this.levelState.setState('launched');
     this.hud.setShots(this.levelState.shotsUsed, this.levelState.maxShots);
@@ -370,6 +431,7 @@ export class SlingshotController {
 
     this.levelState.setState('reloading');
     this.reloadTimer = SLINGSHOT_TUNING.reloadDelay;
+    this.onShotFired?.();
   }
 
   private returnToRest(): void {

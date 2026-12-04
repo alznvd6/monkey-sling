@@ -6,15 +6,26 @@ export type InteractionState =
   | 'reloading'
   | 'out-of-ammo';
 
+/** Overall level lifecycle, independent of the per-draw interaction phase. */
+export type LevelStatus =
+  | 'loading'
+  | 'ready'
+  | 'playing'
+  | 'resolving'
+  | 'victory'
+  | 'defeat';
+
 /**
- * Tracks ammunition and the current interaction phase. Pure state: it does not
- * touch the scene or physics, so the controller can drive transitions while the
- * HUD and other systems read from a single source of truth.
+ * Tracks ammunition, the slingshot interaction phase, and the overall level
+ * status. Pure state: it does not touch the scene or physics, so the controller
+ * can drive interaction transitions while the session drives outcome
+ * transitions, and the HUD reads a single source of truth.
  */
 export class LevelState {
   readonly maxShots: number;
   private shots = 0;
   private phase: InteractionState = 'ready';
+  private levelStatus: LevelStatus = 'loading';
 
   constructor(maxShots: number) {
     if (maxShots < 1) {
@@ -25,6 +36,10 @@ export class LevelState {
 
   get state(): InteractionState {
     return this.phase;
+  }
+
+  get status(): LevelStatus {
+    return this.levelStatus;
   }
 
   get shotsUsed(): number {
@@ -41,11 +56,21 @@ export class LevelState {
 
   /** True when the player may begin a new draw. */
   get canAim(): boolean {
-    return this.phase === 'ready' && this.hasAmmo;
+    const playable = this.levelStatus === 'ready' || this.levelStatus === 'playing';
+    return playable && this.phase === 'ready' && this.hasAmmo;
   }
 
   setState(next: InteractionState): void {
     this.phase = next;
+  }
+
+  setStatus(next: LevelStatus): void {
+    this.levelStatus = next;
+  }
+
+  /** True while the level is over and input must be refused. */
+  get isFinished(): boolean {
+    return this.levelStatus === 'victory' || this.levelStatus === 'defeat';
   }
 
   /**
@@ -63,5 +88,6 @@ export class LevelState {
   reset(): void {
     this.shots = 0;
     this.phase = 'ready';
+    this.levelStatus = 'loading';
   }
 }

@@ -109,6 +109,29 @@ export class PhysicsSync {
     }
   }
 
+  /**
+   * True when every dynamic body is effectively at rest. Used to avoid
+   * declaring defeat while the final projectile or a collapsing structure can
+   * still be moving.
+   */
+  isQuiet(linearThreshold = 0.35, angularThreshold = 0.9): boolean {
+    for (const entity of this.dynamicEntities) {
+      const body = entity.body;
+      if (body.isSleeping()) {
+        continue;
+      }
+      const v = body.linvel();
+      const w = body.angvel();
+      if (Math.hypot(v.x, v.y, v.z) > linearThreshold) {
+        return false;
+      }
+      if (Math.hypot(w.x, w.y, w.z) > angularThreshold) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   /** Returns every dynamic body to its registered pose and clears velocity. */
   reset(): void {
     const zero: Vector = { x: 0, y: 0, z: 0 };

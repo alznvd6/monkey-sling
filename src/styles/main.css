@@ -563,3 +563,229 @@ button {
     transition: none;
   }
 }
+
+/* ---- Victory / defeat result overlay ---- */
+
+.result-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  padding: clamp(16px, 4vw, 40px);
+  background: radial-gradient(circle at 50% 40%, rgb(2 26 33 / 45%), rgb(2 20 26 / 78%));
+  opacity: 0;
+  pointer-events: auto;
+  transition: opacity 0.24s ease;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.result-overlay[hidden] {
+  display: none;
+}
+
+.result-overlay.is-visible {
+  opacity: 1;
+}
+
+.result-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  width: min(92vw, 420px);
+  padding: 30px 28px 26px;
+  border: 1px solid var(--glass-border);
+  border-radius: 28px;
+  background: linear-gradient(160deg, rgb(9 46 54 / 94%), rgb(6 30 37 / 92%));
+  box-shadow:
+    0 34px 70px rgb(1 14 18 / 55%),
+    inset 0 1px 0 rgb(255 255 255 / 10%);
+  backdrop-filter: blur(18px) saturate(1.2);
+  -webkit-backdrop-filter: blur(18px) saturate(1.2);
+  text-align: center;
+  transform: translateY(14px) scale(0.97);
+  transition:
+    transform 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.24s ease;
+}
+
+.result-overlay.is-visible .result-card {
+  transform: translateY(0) scale(1);
+}
+
+.result-overlay--defeat .result-card {
+  background: linear-gradient(160deg, rgb(62 24 28 / 94%), rgb(33 13 18 / 92%));
+}
+
+.result-stars {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 2px;
+}
+
+.result-stars[hidden] {
+  display: none;
+}
+
+.result-star {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  color: rgb(255 255 255 / 12%);
+  transform: scale(0.9);
+  transition:
+    color 0.25s ease,
+    transform 0.25s ease;
+}
+
+.result-star svg {
+  width: 100%;
+  height: 100%;
+  fill: currentColor;
+}
+
+.result-star.is-earned {
+  color: #ffc857;
+  transform: scale(1);
+  filter: drop-shadow(0 6px 12px rgb(255 176 42 / 45%));
+}
+
+.result-kicker {
+  margin: 0;
+  color: var(--mint);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+
+.result-overlay--defeat .result-kicker {
+  color: #ff9d92;
+}
+
+.result-title {
+  margin: 0;
+  color: var(--cream);
+  font-size: clamp(22px, 4vw, 28px);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+
+.result-meta {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  width: 100%;
+  margin-top: 4px;
+}
+
+.result-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1;
+  padding: 12px 10px;
+  border-radius: 16px;
+  background: rgb(255 255 255 / 6%);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 6%);
+}
+
+.result-stat span {
+  color: var(--mint);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.result-stat-value {
+  color: var(--cream);
+  font-size: 20px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.result-card > .result-stat {
+  width: 100%;
+  margin-top: 6px;
+}
+
+.result-card > .result-stat .result-stat-value {
+  color: #ffd36a;
+  font-size: 30px;
+}
+
+.result-actions {
+  display: flex;
+  gap: 10px;
+  width: 100%;
+  margin-top: 14px;
+}
+
+.result-button {
+  flex: 1;
+  padding: 13px 16px;
+  border: 1px solid var(--glass-border);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 8%);
+  color: #eaf7f5;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  transition:
+    background 0.2s ease,
+    transform 0.15s ease,
+    box-shadow 0.2s ease;
+}
+
+.result-button:hover:not(:disabled) {
+  background: rgb(255 255 255 / 16%);
+}
+
+.result-button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.result-button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.result-button[hidden] {
+  display: none;
+}
+
+.result-button--primary {
+  border-color: transparent;
+  color: #35210b;
+  background: linear-gradient(150deg, #ffe08a, #ffb43f 58%, #f39a2d);
+  box-shadow:
+    0 10px 22px rgb(243 154 45 / 38%),
+    inset 0 1px 0 rgb(255 255 255 / 65%),
+    inset 0 -2px 0 rgb(154 80 8 / 18%);
+}
+
+.result-button--primary:hover:not(:disabled) {
+  background: linear-gradient(150deg, #ffe9a3, #ffbe55 58%, #f7a53a);
+}
+
+.result-button:focus-visible {
+  outline: 2px solid #ffd36a;
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .result-overlay,
+  .result-card,
+  .result-star,
+  .result-button {
+    transition: none;
+  }
+}
+
