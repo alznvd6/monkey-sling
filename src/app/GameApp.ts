@@ -294,6 +294,7 @@ export class GameApp {
       this.currentLevelIndex = index;
       const config = LEVELS[index];
       this.buildLevel(config);
+      this.cameraController.setLevelBounds(this.level?.bounds ?? null);
       this.overlay.hide();
       this.cameraController.resetTo('side');
       this.cameraSelector.setActive('side');

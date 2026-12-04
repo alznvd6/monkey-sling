@@ -162,7 +162,45 @@
   All monkeys are visible in Side/Isometric/Orbit. All other M4 criteria pass with no
   blocking defects; M5 is next.
 
-## M5 - Visual Polish & Asset Production (next)
+## M5 - Level Design Expansion & Gameplay Content (complete)
+- [x] Expand playable areas and add multiple independent structures
+- [x] Add varied obstacles, bridges, mixed wood/stone, elevated platforms
+- [x] Distribute 23 monkeys across five levels with fair reachability
+- [x] Preserve 1-1/1-2/1-3 and add 1-4 Split Structures and 1-5 Large-Scale Challenge
+- [x] Keep levels data-driven with reusable structure definitions
+- [x] Validate physics stability, all cameras, scoring, stars, and level lifecycle
+
+**Implemented**
+- `world/levelParts.ts`: reusable world-space builders (`plinth`, `stoneGate`,
+  `woodTower`, `crateStack`, `crate`, `wall`, `bridge`, `block`, `monkeyAt`) that convert
+  authored coordinates through the existing target pivot/yaw. `levels.ts` composes five
+  levels from these builders instead of hardcoding piece arrays.
+- Final catalogue: 1-1 (5 shots, 3 monkeys, 21 pieces), 1-2 (5, 4, 27), 1-3 (6, 5, 25),
+  1-4 (6, 5, 29), 1-5 (8, 6, 45). Base bodies/colliders 25/32/31/35/52.
+- `createLevel.ts` computes `level.bounds` from pieces, slingshot, monkey headroom, and
+  each level's new `playableArea`. `CameraController` uses those bounds for Side,
+  Isometric, and Orbit; POV and all gameplay systems are unchanged.
+- New layouts add bridge groups, stone gates, wood towers, crate stacks, walls, and
+  raised plinths while preserving all M1–M4 mechanics.
+
+**Verification** (`docs/M5_RESUME_REPORT.md`, `docs/screenshots/m5/`)
+- Real-projectile CDP playtest at 1280×720 cleared all five levels with 3 stars:
+  1-1 3/5 (3,500), 1-2 3/5 (4,500), 1-3 3/6 (5,750), 1-4 4/6 (5,500),
+  1-5 6/8 (6,500). Zero runtime errors.
+- 10 s untouched stability per level: zero AABB overlaps, exact body/collider counts,
+  all dynamic bodies asleep, max settling drift 0.0248 m. No frozen structures.
+- Lifecycle: Replay, Next Level, mid-flight reset, defeat from ammo exhaustion (0 stars),
+  and final-level Play Again all verified; 15 consecutive loads showed no duplicate
+  bodies, colliders, or level groups.
+- All four cameras exercised on all five levels. Side/Isometric/Orbit frame the growing
+  bounds; POV keeps its first-person framing. The M4 user-accepted POV occlusion remains
+  unchanged and is not claimed as fixed.
+- Screenshots: 18 real captures in `docs/screenshots/m5/` (layout + isometric for each
+  level, 1-5 orbit overview, POV aiming, 1-4 chain reaction, and five victory panels).
+- `npm run build` passes (existing chunk-size advisory only). Peak 1-5 view: 52 bodies,
+  594 draw calls, 147,878 triangles; draw-call reduction is left to M6.
+
+## M6 - Visual Polish & Asset Production (next)
 - [ ] Final stylized models and materials
 - [ ] Effects, audio, animations, and HUD polish
 - [ ] Performance and production-build checks

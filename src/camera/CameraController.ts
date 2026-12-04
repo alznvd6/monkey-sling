@@ -7,6 +7,8 @@ const TRANSITION_DURATION = 0.9;
 /** Aspect ratio the preset field-of-view values were authored against. */
 const FRAMING_ASPECT = 16 / 9;
 const MAX_ADAPTIVE_FOV = 74;
+/** Extra framing room beyond the exact level bounds. */
+const BOUNDS_MARGIN = 1.06;
 
 /**
  * Widens the vertical field of view on narrow viewports so a fixed composition
@@ -49,6 +51,7 @@ export class CameraController {
   private transition: CameraTransition | null = null;
   private aspect: number;
   private interactionLocked = false;
+  private levelBounds: THREE.Box3 | null = null;
 
   constructor(
     camera: THREE.PerspectiveCamera,
@@ -99,7 +102,7 @@ export class CameraController {
     }
     this.aspect = aspect;
 
-    const preset = CAMERA_PRESETS[this.mode];
+    const preset = this.presetFor(this.mode);
     if (!preset.adaptive) {
       return;
     }
@@ -114,12 +117,25 @@ export class CameraController {
     this.camera.updateProjectionMatrix();
   }
 
+  /**
+   * Fits the side, isometric, and orbit presets to a level's world bounds.
+   * POV is a fixed first-person composition and deliberately ignores bounds.
+   */
+  setLevelBounds(bounds: THREE.Box3 | null): void {
+    this.levelBounds = bounds ? bounds.clone() : null;
+    const orbit = this.presetFor('orbit');
+    const distance = new THREE.Vector3(...orbit.position).distanceTo(
+      new THREE.Vector3(...orbit.target),
+    );
+    this.controls.maxDistance = Math.max(ORBIT_SETTINGS.maxDistance, distance * 1.25);
+  }
+
   setMode(mode: CameraMode): void {
     if (mode === this.mode) {
       return;
     }
 
-    const preset = CAMERA_PRESETS[mode];
+    const preset = this.presetFor(mode);
     this.mode = mode;
     this.controls.enabled = false;
 
@@ -178,8 +194,52 @@ export class CameraController {
     this.controls.dispose();
   }
 
+  /**
+   * Applies level bounds to the presentation presets without changing any
+   * gameplay or physics state. Side framing pulls back far enough that the
+   * nearest depth plane still shows the whole horizontal span; isometric and
+   * orbit keep their authored angle and fit the whole bounds sphere.
+   */
+  private presetFor(mode: CameraMode): CameraPreset {
+    const base = CAMERA_PRESETS[mode];
+    const bounds = this.levelBounds;
+    if (!bounds || bounds.isEmpty() || mode === 'pov') {
+      return base;
+    }
+
+    if (mode === 'side') {
+      const centerX = (bounds.min.x + bounds.max.x) / 2;
+      const halfSpanX = (bounds.max.x - bounds.min.x) / 2;
+      const halfFov = THREE.MathUtils.degToRad(base.fov) / 2;
+      const halfSpanZ = Math.tan(halfFov) * FRAMING_ASPECT;
+      const distance = (halfSpanX / halfSpanZ) * BOUNDS_MARGIN;
+      return {
+        ...base,
+        position: [centerX, base.position[1], bounds.max.z + distance],
+        target: [centerX, base.target[1], 0],
+      };
+    }
+
+    const center = bounds.getCenter(new THREE.Vector3());
+    const size = bounds.getSize(new THREE.Vector3());
+    const radius = size.length() / 2;
+    const halfFov = THREE.MathUtils.degToRad(base.fov) / 2;
+    const required = (radius / Math.sin(halfFov)) * BOUNDS_MARGIN;
+
+    const target = new THREE.Vector3(center.x, center.y, center.z);
+    const offset = new THREE.Vector3(...base.position).sub(new THREE.Vector3(...base.target));
+    const scale = Math.max(1, required / offset.length());
+    const position = target.clone().add(offset.multiplyScalar(scale));
+
+    return {
+      ...base,
+      position: [position.x, position.y, position.z],
+      target: [target.x, target.y, target.z],
+    };
+  }
+
   private applyPreset(mode: CameraMode): void {
-    const preset = CAMERA_PRESETS[mode];
+    const preset = this.presetFor(mode);
 
     this.mode = mode;
     this.camera.position.set(...preset.position);
